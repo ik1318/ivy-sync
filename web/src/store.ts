@@ -1,0 +1,156 @@
+import { supabase } from './supabase'
+import { rowId, TABLES, type TableMap, type TableName } from './types'
+
+type Maps = { [T in TableName]: Map<string, TableMap[T]> }
+
+interface ServerRecord {
+  table_name: TableName
+  id: string
+  data: Record<string, unknown>
+  deleted: boolean
+  seq: number
+}
+
+const PAGE = 1000
+
+/**
+ * In-memory copy of the user's data, kept live from the `records` table:
+ * a realtime event triggers a pull of everything after the last-seen sequence number.
+ */
+class Store {
+  maps: Maps = Object.fromEntries(TABLES.map((t) => [t, new Map()])) as unknown as Maps
+  cursor = 0
+  version = 0
+  ready = false
+  error: string | null = null
+  private listeners = new Set<() => void>()
+  private pulling: Promise<void> | null = null
+  private again = false
+  private channel: ReturnType<typeof supabase.channel> | null = null
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  getVersion = () => this.version
+  private emit() {
+    this.version++
+    this.listeners.forEach((l) => l())
+  }
+
+  async start() {
+    await this.pull()
+    this.ready = true
+    this.emit()
+    if (!this.channel) {
+      this.channel = supabase
+        .channel('records-live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, () => {
+          void this.pull()
+        })
+        .subscribe()
+    }
+  }
+
+  stop() {
+    if (this.channel) void supabase.removeChannel(this.channel)
+    this.channel = null
+    TABLES.forEach((t) => this.maps[t].clear())
+    this.cursor = 0
+    this.ready = false
+    this.emit()
+  }
+
+  /** Fetch everything newer than the cursor. Overlapping calls are coalesced. */
+  pull(): Promise<void> {
+    if (this.pulling) {
+      this.again = true
+      return this.pulling
+    }
+    this.pulling = (async () => {
+      try {
+        do {
+          this.again = false
+          for (;;) {
+            const { data, error } = await supabase
+              .from('records')
+              .select('table_name,id,data,deleted,seq')
+              .gt('seq', this.cursor)
+              .order('seq', { ascending: true })
+              .limit(PAGE)
+            if (error) throw error
+            const page = (data ?? []) as ServerRecord[]
+            for (const r of page) this.apply(r)
+            if (page.length) this.cursor = page[page.length - 1].seq
+            if (page.length < PAGE) break
+          }
+        } while (this.again)
+        this.error = null
+      } catch (e) {
+        this.error = e instanceof Error ? e.message : String(e)
+      } finally {
+        this.pulling = null
+        this.emit()
+      }
+    })()
+    return this.pulling
+  }
+
+  private apply(r: ServerRecord) {
+    const map = this.maps[r.table_name] as Map<string, unknown> | undefined
+    if (!map) return
+    if (r.deleted) map.delete(r.id)
+    else map.set(r.id, r.data)
+  }
+
+  // ---- writes (optimistic, then sent to the server) ----
+
+  async save<T extends TableName>(table: T, row: TableMap[T]) {
+    const id = rowId(table, row)
+    ;(this.maps[table] as Map<string, TableMap[T]>).set(id, row)
+    this.emit()
+    await this.send([{ table, id, data: row as unknown as Record<string, unknown>, deleted: false }])
+  }
+
+  async saveMany<T extends TableName>(table: T, rows: TableMap[T][]) {
+    const map = this.maps[table] as Map<string, TableMap[T]>
+    const recs = rows.map((row) => {
+      const id = rowId(table, row)
+      map.set(id, row)
+      return { table, id, data: row as unknown as Record<string, unknown>, deleted: false }
+    })
+    this.emit()
+    for (let i = 0; i < recs.length; i += 500) await this.send(recs.slice(i, i + 500))
+  }
+
+  async remove(table: TableName, id: string) {
+    this.maps[table].delete(id)
+    this.emit()
+    await this.send([{ table, id, data: {}, deleted: true }])
+  }
+
+  private async send(
+    recs: { table: TableName; id: string; data: Record<string, unknown>; deleted: boolean }[],
+  ) {
+    const { data: s } = await supabase.auth.getSession()
+    const userId = s.session?.user.id
+    if (!userId) throw new Error('Not signed in')
+    const { error } = await supabase.from('records').upsert(
+      recs.map((r) => ({
+        user_id: userId,
+        table_name: r.table,
+        id: r.id,
+        data: r.data,
+        deleted: r.deleted,
+      })),
+      { onConflict: 'user_id,table_name,id' },
+    )
+    if (error) {
+      await this.pull() // roll the optimistic change back to server truth
+      throw error
+    }
+  }
+}
+
+export const store = new Store()
+

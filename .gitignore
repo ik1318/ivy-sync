@@ -1,0 +1,33 @@
+# dependencies and build output
+node_modules/
+dist/
+build/
+.gradle/
+*.log
+
+# secrets and machine-specific files: never commit
+.env
+.env.*
+!.env.example
+.mcp.json
+.claude/
+local.properties
+*.jks
+!ivy-wallet/debug.jks
+*.keystore
+*.pem
+*.p12
+sign.jks
+key.properties
+
+# personal data
+*.zip
+IvyWalletBackup*
+ivy-sync-export-*.json
+ivy-transactions.csv
+
+# editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
