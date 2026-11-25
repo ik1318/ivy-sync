@@ -37,6 +37,24 @@ function send(res: ServerResponse, status: number, body: unknown) {
 const title = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40)
 
 let lastAiError: string | null = null
+let lastModel: string | null = null
+let cachedModel: string | null = null
+
+const GROQ = 'https://api.groq.com/openai/v1'
+const NOT_CHAT = /whisper|tts|guard|orpheus|distil|embed|transcri|speech|playground/i
+// Best-first preferences; the first one Groq currently offers is used.
+const PREFER = [/llama-3.3-70b/, /gpt-oss-120b/, /llama-4-maverick/, /llama-4-scout/, /qwen.*(32b|3-)/, /gpt-oss-20b/, /llama-3.1-8b/]
+
+/** Groq retires models over time, so choose from what the account can use right now. */
+async function pickModel(key: string, signal: AbortSignal): Promise<string | null> {
+  if (process.env.GROQ_MODEL) return process.env.GROQ_MODEL
+  if (cachedModel) return cachedModel
+  const r = await fetch(GROQ + '/models', { headers: { Authorization: 'Bearer ' + key }, signal })
+  if (!r.ok) { lastAiError = 'Could not list Groq models: ' + r.status; return null }
+  const ids = ((await r.json()) as { data?: { id: string }[] }).data?.map((m) => m.id).filter((id) => !NOT_CHAT.test(id)) ?? []
+  for (const re of PREFER) { const hit = ids.find((id) => re.test(id)); if (hit) return (cachedModel = hit) }
+  return (cachedModel = ids[0] ?? null)
+}
 
 async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; category: string | null } | null> {
   lastAiError = null
@@ -57,14 +75,14 @@ async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; categ
     transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, hourSGT: hour, method: p.kind === 'card' ? 'card' : 'PayNow transfer' },
   }
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 8000)
+  const timer = setTimeout(() => ctrl.abort(), 9000)
   try {
-    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const chat = async (model: string) => fetch(GROQ + '/chat/completions', {
       method: 'POST',
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        model,
         temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [
@@ -73,6 +91,11 @@ async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; categ
         ],
       }),
     })
+    let model = await pickModel(key, ctrl.signal)
+    if (!model) return null
+    let r = await chat(model)
+    if (r.status === 404 && !process.env.GROQ_MODEL) { cachedModel = null; model = await pickModel(key, ctrl.signal); if (model) r = await chat(model) }
+    lastModel = model
     if (!r.ok) {
       const detail = await r.text().catch(() => '')
       lastAiError = `Groq answered ${r.status}: ${detail.replace(/gsk_[A-Za-z0-9]+/g, '***').slice(0, 200)}`
@@ -143,7 +166,7 @@ export default async function handler(req: Req, res: ServerResponse) {
   })
   const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
   if (dryRun) {
-    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), aiError: source === 'ai' || source === 'memory' ? null : lastAiError, category: categoryName, account: account.name, description: row.description })
+    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), aiError: source === 'ai' || source === 'memory' ? null : lastAiError, model: source === 'ai' ? lastModel : undefined, category: categoryName, account: account.name, description: row.description })
   }
   const { data, error } = await db.rpc('ingest_transaction', { p_key: key, p_message_id: messageId, p_row: row })
   if (error) return send(res, 502, { error: 'write_failed' })
