@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { accountBalance, accountCurrency, convert, inRange, monthRange, splitIds, type Ctx, type Range } from '../../web/src/calc'
 import { blank } from '../../web/src/defaults'
 import { store } from '../../web/src/store'
+import { deleteRule, pay, saveRule, skip } from '../../web/src/planned'
 import { supabase } from '../../web/src/supabase'
 import type { Account, Category, Loan, PlannedPaymentRule, Transaction } from '../../web/src/types'
 
@@ -421,7 +422,7 @@ server.tool('delete_budget', 'Delete a budget.', { id: z.string() }, safe(async 
 
 // ----- write: planned payments -----
 
-server.tool('create_planned_payment', 'Create a planned payment rule (one-time or recurring).', {
+server.tool('create_planned_payment', 'Create a planned payment rule (one-time or recurring). Like the phone, this also creates its upcoming planned transactions.', {
   account: z.string(), type: z.enum(['INCOME', 'EXPENSE']), amount: z.number().positive(),
   category: z.string().optional(), title: z.string().optional(), startDate: z.string().describe('ISO date-time of the first occurrence'),
   oneTime: z.boolean().default(false), every: z.number().int().min(1).default(1), unit: INTERVAL.default('MONTH'),
@@ -433,7 +434,7 @@ server.tool('create_planned_payment', 'Create a planned payment rule (one-time o
     startDate: parseDate(a.startDate), oneTime: a.oneTime ? 1 : 0,
     intervalN: a.oneTime ? null : a.every, intervalType: a.oneTime ? null : a.unit,
   })
-  await store.save('planned_payment_rules', row)
+  await saveRule(row)
   return { created: { id: row.id, title: row.title } }
 }))
 
@@ -452,29 +453,34 @@ server.tool('update_planned_payment', 'Change a planned payment rule (pass only 
   if (a.unit) next.intervalType = a.unit
   if (a.category !== undefined) next.categoryId = a.category ? findByIdOrName(categories, a.category, 'category').id : null
   if (a.account) next.accountId = findByIdOrName(accounts, a.account, 'account').id
-  await store.save('planned_payment_rules', next)
+  await saveRule(next)
   return { updated: { id: next.id, title: next.title } }
 }))
 
-server.tool('delete_planned_payment', 'Delete a planned payment rule.', { id: z.string() }, safe(async (a) => {
-  const { m } = await fresh()
-  if (!m.planned_payment_rules.has(a.id)) throw new Error(`No planned payment with id ${a.id}`)
-  await store.remove('planned_payment_rules', a.id)
-  return { deleted: a.id }
-}))
-
-server.tool('mark_planned_payment_paid', 'Record one occurrence of a planned payment rule as paid (creates the real transaction).', {
-  id: z.string(), occurrenceDate: z.string().describe('ISO date of the occurrence being paid'), paidAt: z.string().optional(),
-}, safe(async (a) => {
+server.tool('delete_planned_payment', 'Delete a planned payment rule and its unpaid planned transactions.', { id: z.string() }, safe(async (a) => {
   const { m } = await fresh()
   const r = m.planned_payment_rules.get(a.id)
   if (!r) throw new Error(`No planned payment with id ${a.id}`)
-  const row = blank('transactions', {
-    accountId: r.accountId, type: r.type, amount: r.amount, title: r.title, description: r.description, categoryId: r.categoryId,
-    dateTime: parseDate(a.paidAt) ?? Date.now(), recurringRuleId: r.id, paidForDateTime: parseDate(a.occurrenceDate),
-  })
-  await store.save('transactions', row)
-  return { created: txView(row, m.accounts, m.categories) }
+  await deleteRule(r)
+  return { deleted: a.id }
+}))
+
+server.tool('pay_planned_transaction', 'Pay an upcoming/overdue planned transaction (find ids with list_transactions planned=true). It becomes a normal transaction dated now.', {
+  id: z.string(),
+}, safe(async (a) => {
+  const { m } = await fresh()
+  const t = m.transactions.get(a.id)
+  if (!t || t.dateTime != null) throw new Error(`No unpaid planned transaction with id ${a.id}`)
+  await pay(t)
+  return { paid: txView({ ...t, dateTime: Date.now(), dueDate: null }, m.accounts, m.categories) }
+}))
+
+server.tool('skip_planned_transaction', 'Skip (delete) one upcoming/overdue planned transaction without paying it.', { id: z.string() }, safe(async (a) => {
+  const { m } = await fresh()
+  const t = m.transactions.get(a.id)
+  if (!t || t.dateTime != null) throw new Error(`No unpaid planned transaction with id ${a.id}`)
+  await skip(t)
+  return { skipped: a.id }
 }))
 
 // ----- write: loans -----

@@ -23,6 +23,8 @@ class Store {
   version = 0
   ready = false
   error: string | null = null
+  /** Dev-only demo mode: data lives in memory, nothing is sent anywhere. */
+  local = false
   private listeners = new Set<() => void>()
   private pulling: Promise<void> | null = null
   private again = false
@@ -50,6 +52,16 @@ class Store {
         })
         .subscribe()
     }
+  }
+
+  /** Load rows into memory only (dev demo mode). */
+  loadLocal(rows: { [T in TableName]?: TableMap[T][] }) {
+    this.local = true
+    for (const t of TABLES) for (const row of (rows[t] ?? []) as TableMap[typeof t][]) {
+      ;(this.maps[t] as Map<string, unknown>).set(rowId(t, row as never), row)
+    }
+    this.ready = true
+    this.emit()
   }
 
   stop() {
@@ -123,6 +135,14 @@ class Store {
     for (let i = 0; i < recs.length; i += 500) await this.send(recs.slice(i, i + 500))
   }
 
+  async removeMany(table: TableName, ids: string[]) {
+    if (!ids.length) return
+    ids.forEach((id) => this.maps[table].delete(id))
+    this.emit()
+    const recs = ids.map((id) => ({ table, id, data: {}, deleted: true }))
+    for (let i = 0; i < recs.length; i += 500) await this.send(recs.slice(i, i + 500))
+  }
+
   async remove(table: TableName, id: string) {
     this.maps[table].delete(id)
     this.emit()
@@ -132,6 +152,7 @@ class Store {
   private async send(
     recs: { table: TableName; id: string; data: Record<string, unknown>; deleted: boolean }[],
   ) {
+    if (this.local) return
     const { data: s } = await supabase.auth.getSession()
     const userId = s.session?.user.id
     if (!userId) throw new Error('Not signed in')

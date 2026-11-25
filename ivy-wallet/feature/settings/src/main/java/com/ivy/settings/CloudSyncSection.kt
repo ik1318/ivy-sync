@@ -3,6 +3,8 @@ package com.ivy.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,12 +94,11 @@ internal fun CloudSyncSection() {
             Spacer(Modifier.height(8.dp))
             Field(password, { password = it }, "Password", KeyboardType.Password, hidden = true)
             Spacer(Modifier.height(12.dp))
-            Row {
-                Action("Sign in", enabled = !busy && email.isNotBlank() && password.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Sign in", Modifier.weight(1f), enabled = !busy && email.isNotBlank() && password.isNotBlank()) {
                     run { engine.signIn(email, password) }
                 }
-                Spacer(Modifier.padding(horizontal = 6.dp))
-                Action("Create account", enabled = !busy && email.isNotBlank() && password.length >= 8) {
+                Action("Create account", Modifier.weight(1f), enabled = !busy && email.isNotBlank() && password.length >= 8) {
                     run { engine.signUp(email, password) }
                 }
             }
@@ -109,10 +110,10 @@ internal fun CloudSyncSection() {
                     status.syncing -> "Syncing..."
                     status.error != null -> "Error: ${status.error}"
                     status.lastSyncMs != null ->
-                        "Up to date, last sync " + DateFormat.getTimeInstance(DateFormat.SHORT)
+                        "Up to date · " + DateFormat.getTimeInstance(DateFormat.SHORT)
                             .format(Date(status.lastSyncMs!!))
                     else -> "Waiting for first sync"
-                } + if (status.connected) " · live" else " · offline",
+                } + if (status.connected) " · syncing automatically" else " · offline, will retry",
                 color = UI.colors.gray,
                 fontSize = 13.sp
             )
@@ -120,13 +121,11 @@ internal fun CloudSyncSection() {
                 Text("${status.pending} changes waiting to upload", color = UI.colors.gray, fontSize = 13.sp)
             }
             Spacer(Modifier.height(12.dp))
-            Row {
-                Action("Sync now", enabled = !busy) { engine.requestSync() }
-                Spacer(Modifier.padding(horizontal = 6.dp))
-                Action("Upload all local data", enabled = !busy) { run { engine.uploadEverything() } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Sync now", Modifier.weight(1f), enabled = !busy) { engine.requestSync() }
+                Action("Upload all", Modifier.weight(1f), enabled = !busy) { run { engine.uploadEverything() } }
+                Action("Sign out", Modifier.weight(1f), enabled = !busy, secondary = true) { engine.signOut() }
             }
-            Spacer(Modifier.height(8.dp))
-            Action("Sign out", enabled = !busy) { engine.signOut() }
         }
         message?.let {
             Spacer(Modifier.height(8.dp))
@@ -148,12 +147,14 @@ private fun Field(
     keyboard: KeyboardType,
     hidden: Boolean = false,
 ) {
-    Column(
+    Box(
         Modifier
             .fillMaxWidth()
+            .height(48.dp)
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, UI.colors.gray, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
         if (value.isEmpty()) Text(hint, color = UI.colors.gray, fontSize = 15.sp)
         BasicTextField(
@@ -173,15 +174,34 @@ private fun Field(
 }
 
 @Composable
-private fun Action(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        Modifier
+private fun Action(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    secondary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .height(42.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) UI.colors.pureInverse else UI.colors.gray)
+            .background(
+                when {
+                    !enabled -> UI.colors.gray
+                    secondary -> UI.colors.pure
+                    else -> UI.colors.pureInverse
+                }
+            )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(text, color = UI.colors.pure, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text,
+            color = if (secondary && enabled) UI.colors.red else UI.colors.pure,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
