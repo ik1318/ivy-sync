@@ -1,5 +1,5 @@
 import { blank } from './defaults'
-import { store } from './store'
+import { store as defaultStore, type Store } from './store'
 import type { IntervalType, PlannedPaymentRule, Transaction } from './types'
 
 /**
@@ -28,7 +28,7 @@ const ruleTx = (rule: PlannedPaymentRule, due: number): Transaction =>
   })
 
 /** Re-create the not-yet-paid transactions of a rule (same algorithm as the phone's generator). */
-export async function regenerate(rule: PlannedPaymentRule) {
+export async function regenerate(rule: PlannedPaymentRule, store: Store = defaultStore) {
   const all = [...store.maps.transactions.values()].filter((t) => t.recurringRuleId === rule.id)
   await store.removeMany('transactions', all.filter((t) => t.dateTime == null).map((t) => t.id))
   const paid = all.filter((t) => t.dateTime != null).length
@@ -49,32 +49,32 @@ export async function regenerate(rule: PlannedPaymentRule) {
   await store.saveMany('transactions', rows)
 }
 
-export async function saveRule(rule: PlannedPaymentRule) {
+export async function saveRule(rule: PlannedPaymentRule, store: Store = defaultStore) {
   await store.save('planned_payment_rules', rule)
-  await regenerate(rule)
+  await regenerate(rule, store)
 }
 
-export async function deleteRule(rule: PlannedPaymentRule) {
+export async function deleteRule(rule: PlannedPaymentRule, store: Store = defaultStore) {
   const unpaid = [...store.maps.transactions.values()].filter((t) => t.recurringRuleId === rule.id && t.dateTime == null)
   await store.removeMany('transactions', unpaid.map((t) => t.id))
   await store.remove('planned_payment_rules', rule.id)
 }
 
-async function dropOneTimeRule(tx: Transaction) {
+async function dropOneTimeRule(tx: Transaction, store: Store) {
   const rule = tx.recurringRuleId ? store.maps.planned_payment_rules.get(tx.recurringRuleId) : undefined
   if (rule?.oneTime) await store.remove('planned_payment_rules', rule.id)
 }
 
-export async function pay(tx: Transaction) {
+export async function pay(tx: Transaction, store: Store = defaultStore) {
   if (tx.dateTime != null) return
   await store.save('transactions', { ...tx, paidForDateTime: tx.dueDate, dueDate: null, dateTime: Date.now() })
-  await dropOneTimeRule(tx)
+  await dropOneTimeRule(tx, store)
 }
 
-export async function skip(tx: Transaction) {
+export async function skip(tx: Transaction, store: Store = defaultStore) {
   if (tx.dateTime != null) return
   await store.remove('transactions', tx.id)
-  await dropOneTimeRule(tx)
+  await dropOneTimeRule(tx, store)
 }
 
 const startOfToday = () => {

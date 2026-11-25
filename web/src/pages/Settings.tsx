@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { blank, parseBackupFile, planImport, type ImportPlan } from '../defaults'
 import { useData } from '../data'
 import { store } from '../store'
@@ -20,8 +20,6 @@ export function Settings() {
   const d = useData()
   const [name, setName] = useState(d.settings?.name ?? '')
   const [currency, setCurrency] = useState(d.settings?.currency ?? 'SGD')
-  const [rateCur, setRateCur] = useState('')
-  const [rateVal, setRateVal] = useState('')
   const [plan, setPlan] = useState<ImportPlan | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const a = useAction()
@@ -30,15 +28,6 @@ export function Settings() {
     await store.save('settings', blank('settings', {
       ...(d.settings ?? {}), name: name.trim(), currency: currency.trim().toUpperCase() || 'SGD',
     }))
-  })
-
-  const addRate = () => a.run(async () => {
-    const r = Number(rateVal)
-    if (!rateCur.trim() || !(r > 0)) throw new Error('Enter a currency code and a rate above 0')
-    await store.save('exchange_rates', blank('exchange_rates', {
-      baseCurrency: d.ctx.base, currency: rateCur.trim().toUpperCase(), rate: r, manualOverride: 1,
-    }))
-    setRateCur(''); setRateVal('')
   })
 
   const onFile = (e: ChangeEvent<HTMLInputElement>) => {
@@ -92,25 +81,7 @@ export function Settings() {
         <div style={{ marginTop: 14 }}><button className="btn" disabled={a.busy} onClick={saveBasics}>Save</button></div>
       </div>
 
-      <h3>Exchange rates (1 {d.ctx.base} = … )</h3>
-      <div className="card">
-        <table>
-          <tbody>
-            {d.ctx.rates.length === 0 && <tr><td className="muted">No rates yet. Add one for every non-{d.ctx.base} account.</td></tr>}
-            {d.ctx.rates.map((r) => (
-              <tr key={r.currency}>
-                <td>{r.currency}</td><td>{r.rate}</td>
-                <td><button className="btn danger" onClick={() => store.remove('exchange_rates', `${r.baseCurrency}|${r.currency}`)}>×</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="row" style={{ marginTop: 12 }}>
-          <input placeholder="Currency, e.g. USD" value={rateCur} onChange={(e) => setRateCur(e.target.value)} />
-          <input placeholder="Rate" type="number" step="any" value={rateVal} onChange={(e) => setRateVal(e.target.value)} />
-          <button className="btn" disabled={a.busy} onClick={addRate}>Add</button>
-        </div>
-      </div>
+      <ConnectedApps />
 
       <h3>Import from an Ivy backup</h3>
       <div className="card">
@@ -139,5 +110,42 @@ export function Settings() {
       <h3>Account</h3>
       <button className="btn danger" onClick={() => supabase.auth.signOut()}>Sign out</button>
     </div>
+  )
+}
+
+/** AI apps you approved through the connector sign-in, with a one-click revoke. */
+function ConnectedApps() {
+  const [grants, setGrants] = useState<{ client: { id: string; name: string }; granted_at: string }[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const load = async () => {
+    const { data, error } = await supabase.auth.oauth.listGrants()
+    if (error) setErr(error.message)
+    else setGrants(data)
+  }
+  useEffect(() => { void load() }, [])
+  const revoke = async (clientId: string, name: string) => {
+    if (!confirm(`Remove ${name}'s access to your Ivy Wallet?`)) return
+    const { error } = await supabase.auth.oauth.revokeGrant({ clientId })
+    if (error) setErr(error.message)
+    await load()
+  }
+  return (
+    <>
+      <h3>Connected AI apps</h3>
+      <div className="card">
+        <p className="muted" style={{ marginTop: 0 }}>
+          To use Claude on your phone or the web: in claude.ai go to Settings &gt; Connectors &gt; Add custom connector and
+          enter <code>{location.origin}/api/mcp</code>. You will be asked to sign in here and approve.
+        </p>
+        {err && <div className="err">{err}</div>}
+        {grants && grants.length === 0 && <div className="muted">No AI apps have access.</div>}
+        {grants?.map((g) => (
+          <div className="row between" key={g.client.id} style={{ padding: '8px 0' }}>
+            <div><b>{g.client.name || 'Unnamed app'}</b> <span className="muted small">since {new Date(g.granted_at).toLocaleDateString()}</span></div>
+            <button className="btn danger sm" onClick={() => revoke(g.client.id, g.client.name || 'this app')}>Revoke</button>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }

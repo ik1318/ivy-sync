@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { accountBalance, accountCurrency, convert, inRange, money, periodStats } from '../calc'
-import { DueSection, IncomeExpense, PeriodNav, TxHistory } from '../components'
+import { DueSection, IncomeExpense, PeriodNav, SearchButton, TxHistory } from '../components'
 import { usePeriod } from '../compose'
 import { useData } from '../data'
 import { isOverdue, isUpcoming } from '../planned'
@@ -31,7 +31,6 @@ export function Home() {
     () => d.transactions.filter((t) => inRange(t, range)).sort((a, b) => (b.dateTime ?? 0) - (a.dateTime ?? 0)),
     [d.transactions, range.from, range.to],
   )
-  const missing = new Set([...balance.missing, ...stats.missingRates])
   const hour = new Date().getHours()
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
@@ -39,16 +38,13 @@ export function Home() {
     <div className="page">
       <div className="row between wrap home-top">
         <div className="hello">{hello}{d.settings?.name ? `, ${d.settings.name.split(' ')[0]}` : ''}</div>
-        <PeriodNav />
+        <div className="row"><PeriodNav /><SearchButton /></div>
       </div>
 
       <div className="hero">
         <div className="label">Balance</div>
         <div className="amount">{money(balance.sum)}<small>{d.ctx.base}</small></div>
       </div>
-      {missing.size > 0 && (
-        <div className="err center">No exchange rate for {[...missing].join(', ')}, so those amounts are left out. Add rates in Settings.</div>
-      )}
 
       <IncomeExpense income={stats.income} expense={stats.expense} currency={d.ctx.base} />
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { accountBalance, accountCurrency, argb, convert, inRange, money, periodStats } from '../calc'
-import { IncomeExpense, PeriodNav, TxHistory } from '../components'
+import { IncomeExpense, PeriodNav, SearchButton, TxHistory } from '../components'
 import { openComposer, usePeriod } from '../compose'
 import { useData } from '../data'
 import { blank } from '../defaults'
@@ -70,7 +70,7 @@ export function Accounts() {
           <h2>Accounts</h2>
           <div className="muted">Total {money(total)} {d.ctx.base}</div>
         </div>
-        <div className="row"><PeriodNav /><button className="btn" onClick={() => setAdding(true)}>+ Account</button></div>
+        <div className="row"><PeriodNav /><SearchButton /><button className="btn" onClick={() => setAdding(true)}>+ Account</button></div>
       </div>
       <div className="acc-grid">
         {d.accounts.map((a) => {
@@ -120,7 +120,7 @@ export function AccountDetail() {
       <div className="detail-head" style={{ background: `linear-gradient(135deg, ${argb(acc.color)}, color-mix(in srgb, ${argb(acc.color)} 65%, #000))` }}>
         <div className="row between">
           <Link to="/accounts" className="back light">‹ Accounts</Link>
-          <button className="btn glass" onClick={() => setEditing(true)}>Edit</button>
+          <div className="row"><SearchButton account={id} light /><button className="btn glass" onClick={() => setEditing(true)}>Edit</button></div>
         </div>
         <div className="detail-name">{acc.name}</div>
         <div className="detail-bal">{money(accountBalance(acc, d.transactions))} <small>{cur}</small></div>

@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { accountCurrency, argb, convert, money } from './calc'
 import { openComposer, usePeriod } from './compose'
 import { useData } from './data'
@@ -124,5 +125,17 @@ export function DueSection({ title, txs, defaultOpen, tone }: { title: string; t
       </button>
       {open && <div className="list flat">{txs.map((t) => <TxRow key={t.id} t={t} planned />)}</div>}
     </div>
+  )
+}
+
+/** Small search icon; scoped to an account or category when given. */
+export function SearchButton({ account, category, light }: { account?: string; category?: string; light?: boolean }) {
+  const q = account ? `?account=${account}` : category ? `?category=${category}` : ''
+  return (
+    <Link to={`/search${q}`} className={'icon-btn' + (light ? ' light' : '')} title="Search" aria-label="Search">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+      </svg>
+    </Link>
   )
 }

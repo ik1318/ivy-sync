@@ -1,8 +1,23 @@
 {
   "compilerOptions": {
-    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
-    "strict": true, "skipLibCheck": true, "noEmit": true, "esModuleInterop": true,
-    "types": ["node"], "lib": ["ES2023", "DOM"]
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2023",
+      "DOM"
+    ]
   },
-  "include": ["src", "../web/src/types.ts", "../web/src/calc.ts", "../web/src/defaults.ts", "../web/src/store.ts", "../web/src/supabase.ts"]
+  "include": [
+    "src",
+    "../web/src/ai",
+    "../web/server"
+  ]
 }

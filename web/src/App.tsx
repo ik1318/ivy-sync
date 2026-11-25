@@ -17,6 +17,7 @@ import { Loans } from './pages/Loans'
 import { Reports } from './pages/Reports'
 import { Search } from './pages/Search'
 import { Settings } from './pages/Settings'
+import { Consent } from './pages/Consent'
 
 function Brand({ big }: { big?: boolean }) {
   return (
@@ -108,7 +109,7 @@ function Shell({ theme, setTheme }: { theme: ThemeMode; setTheme: (m: ThemeMode)
   const main: [string, string, string][] = [['/', '🏠', 'Home'], ['/accounts', '💳', 'Accounts']]
   const more: [string, string, string][] = [
     ['/categories', '🏷️', 'Categories'], ['/budgets', '🎯', 'Budgets'], ['/planned', '🗓️', 'Planned payments'],
-    ['/loans', '🤝', 'Loans'], ['/reports', '📊', 'Reports'], ['/search', '🔍', 'Search'], ['/settings', '⚙️', 'Settings'],
+    ['/reports', '📊', 'Reports'], ['/settings', '⚙️', 'Settings'],
   ]
   const link = ([to, icon, label]: [string, string, string]) => (
     <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
@@ -192,5 +193,7 @@ export default function App() {
 
   if (demo) return <Shell theme={theme} setTheme={setTheme} />
   if (session === undefined) return null
+  // AI app approval: sign in first (if needed), then approve or deny.
+  if (location.pathname === '/oauth/consent') return session ? <Consent signedIn /> : <Login />
   return session ? <Shell theme={theme} setTheme={setTheme} /> : <Login />
 }

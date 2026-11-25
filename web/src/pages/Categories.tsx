@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { argb, inRange, money, periodStats } from '../calc'
-import { IncomeExpense, PeriodNav, TxHistory } from '../components'
+import { IncomeExpense, PeriodNav, SearchButton, TxHistory } from '../components'
 import { openComposer, usePeriod } from '../compose'
 import { useData } from '../data'
 import { blank } from '../defaults'
@@ -56,7 +56,7 @@ export function Categories() {
     <div className="page">
       <div className="row between wrap">
         <h2>Categories</h2>
-        <div className="row"><PeriodNav /><button className="btn" onClick={() => setAdding(true)}>+ Category</button></div>
+        <div className="row"><PeriodNav /><SearchButton /><button className="btn" onClick={() => setAdding(true)}>+ Category</button></div>
       </div>
       <div className="list">
         {rows.map(({ c, s }) => (
@@ -96,7 +96,7 @@ export function CategoryDetail() {
       <div className="detail-head" style={{ background: `linear-gradient(135deg, ${argb(cat.color)}, color-mix(in srgb, ${argb(cat.color)} 65%, #000))` }}>
         <div className="row between">
           <Link to="/categories" className="back light">‹ Categories</Link>
-          <button className="btn glass" onClick={() => setEditing(true)}>Edit</button>
+          <div className="row"><SearchButton category={id} light /><button className="btn glass" onClick={() => setEditing(true)}>Edit</button></div>
         </div>
         <div className="detail-name">{cat.name}</div>
         <div className="detail-bal">−{money(s.expense)} <small>{d.ctx.base}</small></div>
