@@ -45,7 +45,6 @@ function Login() {
   return (
     <div className="login card">
       <Brand big />
-      <p className="muted">Sign in with the same account you use in the phone app (Settings &gt; Cloud sync).</p>
       <label>Email</label>
       <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
       <label>Password</label>

@@ -86,12 +86,9 @@ export function Settings() {
 
       <AutoEntries />
 
-      <h3>Import from an Ivy backup</h3>
+      <h3>Import backup</h3>
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          Choose the zip from Ivy's Settings &gt; Backup data. Rows with the same ID are overwritten, never duplicated.
-        </p>
-        <input type="file" accept=".zip,.json" onChange={onFile} />
+        <label className="btn ghost file-btn">Choose backup file<input type="file" accept=".zip,.json" onChange={onFile} hidden /></label>
         {plan && (
           <div style={{ marginTop: 12 }}>
             <div>Found: {Object.entries(plan.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ')}</div>
@@ -136,10 +133,10 @@ function ConnectedApps() {
     <>
       <h3>Connected AI apps</h3>
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          To use Claude on your phone or the web: in claude.ai go to Settings &gt; Connectors &gt; Add custom connector and
-          enter <code>{location.origin}/api/mcp</code>. You will be asked to sign in here and approve.
-        </p>
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <span className="muted">Connector URL</span>
+          <code>{location.origin}/api/mcp</code>
+        </div>
         {err && <div className="err">{err}</div>}
         {grants && grants.length === 0 && <div className="muted">No AI apps have access.</div>}
         {grants?.map((g) => (

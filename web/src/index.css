@@ -5,8 +5,10 @@
   --gray: #939199;
   --r: 24px; --r-sm: 16px;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
-  font-family: 'Open Sans', system-ui, sans-serif;
-  --head: 'Open Sans', system-ui, sans-serif;
+  font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --head: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+  --ease: cubic-bezier(.2, .8, .2, 1);
 }
 :root, :root[data-theme='light'] {
   --bg: #fafafa; --text: #111114; --medium: #efeef0; --card: #ffffff; --line: #e4e3e7; --shadow: 0 6px 24px #1111141a;
@@ -77,11 +79,6 @@ h3 { margin: 28px 0 12px; font-size: 13px; font-weight: 700; color: var(--gray);
 .hero .label { color: var(--gray); font-weight: 600; }
 .hero .amount { font-size: 50px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; }
 .hero .amount small { font-size: 22px; font-weight: 700; color: var(--gray); margin-left: 6px; }
-.month { display: inline-flex; align-items: center; gap: 4px; background: var(--medium); border-radius: 999px; padding: 4px; }
-.month strong { min-width: 140px; text-align: center; font-weight: 700; }
-.month button { border: 0; background: transparent; width: 34px; height: 34px; border-radius: 50%; font-size: 18px; transition: background .15s, transform .2s var(--spring); }
-.month button:hover { background: var(--card); }
-.month button:active { transform: scale(.85); }
 .stat { border-radius: var(--r); padding: 16px 20px; }
 .stat .k { font-size: 12px; font-weight: 700; opacity: .85; }
 .stat .v { font-size: 24px; font-weight: 800; margin-top: 2px; }
@@ -160,7 +157,6 @@ td, th { padding: 10px 10px; border-bottom: 1px solid var(--line); text-align: l
 .center { text-align: center; }
 .home-top { margin-bottom: 4px; }
 .hello { font-family: var(--head); font-size: 22px; font-weight: 800; }
-.month .month-all { width: auto; padding: 0 14px; font-size: 13px; font-weight: 700; border-radius: 999px; }
 .ie { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 6px 0 18px; }
 .stat .v small { font-size: 13px; opacity: .8; }
 .item .sub { color: var(--gray); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -223,3 +219,66 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .perm ul { margin: 8px 0 10px; padding-left: 18px; }
 .perm li { margin: 4px 0; }
 code { background: var(--medium); padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+
+/* ---------- v3 finishing touches ---------- */
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; letter-spacing: -0.006em; }
+h2, .hero .amount, .detail-bal, .hello, .brand { letter-spacing: -0.025em; }
+h2 { font-weight: 750; }
+.hero .amount, .acc-bal, .detail-bal, .amt, .stat .v, .day span:last-child, .due-sum, td { font-variant-numeric: tabular-nums; }
+.hero .amount { font-weight: 750; }
+
+/* selects: custom chevron with breathing room on the right */
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  padding-right: 44px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23939199' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 18px center; background-size: 12px 8px;
+}
+
+/* month picker: label truly centered between the arrows; "All" is its own chip */
+.period { display: inline-flex; align-items: center; gap: 8px; }
+.month { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; width: 220px; height: 42px; padding: 3px; background: var(--medium); border-radius: 999px; }
+.month strong { text-align: center; font-weight: 650; font-size: 14px; white-space: nowrap; }
+.month button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; font-size: 18px; line-height: 1; display: grid; place-items: center; padding: 0 0 2px; transition: background .15s, transform .2s var(--spring), opacity .2s; }
+.month button:hover:not(:disabled) { background: var(--card); }
+.month button:active:not(:disabled) { transform: scale(.88); }
+.month button:disabled { opacity: 0; cursor: default; }
+.chip-toggle { height: 42px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--medium); font-weight: 650; font-size: 13px; color: var(--gray); transition: background .2s, color .2s, transform .2s var(--spring); }
+.chip-toggle:hover { color: var(--text); }
+.chip-toggle.on { background: var(--ivy); color: #fff; }
+.chip-toggle:active { transform: scale(.94); }
+
+/* consistent control heights and alignment */
+.btn, .icon-btn { height: 42px; display: inline-flex; align-items: center; justify-content: center; }
+.btn.sm { height: 36px; }
+.icon-btn { width: 42px; padding: 0; }
+.row > .btn, .row > .icon-btn { flex: none; }
+summary { cursor: pointer; font-weight: 650; list-style: none; display: flex; align-items: center; gap: 8px; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: '›'; display: inline-block; transition: transform .2s var(--ease); color: var(--gray); font-size: 18px; }
+details[open] summary::before { transform: rotate(90deg); }
+code { word-break: break-all; }
+
+/* motion: gentle, quick, never in the way */
+.route { animation: page-in .38s var(--ease) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.item { animation: none; }
+.list > .item, .list > .day, .acc-card, .stat, .due { animation: rise-in .42s var(--ease) both; }
+.list > :nth-child(1) { animation-delay: .02s } .list > :nth-child(2) { animation-delay: .04s } .list > :nth-child(3) { animation-delay: .06s }
+.list > :nth-child(4) { animation-delay: .08s } .list > :nth-child(5) { animation-delay: .10s } .list > :nth-child(6) { animation-delay: .12s }
+.list > :nth-child(7) { animation-delay: .14s } .list > :nth-child(8) { animation-delay: .16s } .list > :nth-child(n+9) { animation-delay: .18s }
+.acc-card:nth-child(2), .stat.exp { animation-delay: .05s } .acc-card:nth-child(3) { animation-delay: .1s } .acc-card:nth-child(n+4) { animation-delay: .15s }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.hero .amount { animation: pop-in .5s var(--spring) both .05s; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+.btn:hover:not(:disabled) { transform: translateY(-1px); }
+.btn:active:not(:disabled) { transform: scale(.96); }
+.menu { transform-origin: top left; animation: menu-in .22s var(--ease) both; }
+.menu.up { transform-origin: bottom right; }
+@keyframes menu-in { from { opacity: 0; transform: scale(.95) translateY(-4px); } to { opacity: 1; transform: none; } }
+.modal-bg { animation: fade .22s ease both; }
+.modal { animation: sheet-in .34s var(--spring) both; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(24px) scale(.98); } to { opacity: 1; transform: none; } }
+.side a { transition: background .2s var(--ease), color .2s, transform .2s var(--spring); }
+.file-btn { cursor: pointer; width: fit-content; margin: 0; color: var(--text); font-size: 14px; }
+body { transition: none; }

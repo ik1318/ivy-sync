@@ -100,7 +100,6 @@ export function Planned() {
         <h2>Planned payments</h2>
         <button className="btn" onClick={() => setEditing('new')}>+ Planned payment</button>
       </div>
-      <p className="muted" style={{ marginTop: -8 }}>Due payments show on Home under Upcoming and Overdue, with Pay and Skip.</p>
       {groups.map(([label, rules]) => rules.length > 0 && (
         <div key={label}>
           <h3>{label}</h3>

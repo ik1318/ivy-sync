@@ -91,7 +91,6 @@ export function Consent({ signedIn }: { signedIn: boolean }) {
             <button className="btn ghost" disabled={busy} onClick={() => decide(false)}>Deny</button>
             <button className="btn" disabled={busy || !trusted} onClick={() => decide(true)}>Approve</button>
           </div>
-          <p className="muted small" style={{ marginTop: 14 }}>You can remove access any time in Settings &gt; Connected AI apps.</p>
         </>
       )}
     </div>

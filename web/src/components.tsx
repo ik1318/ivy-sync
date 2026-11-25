@@ -10,11 +10,13 @@ import type { Transaction } from './types'
 export function PeriodNav() {
   const p = usePeriod()
   return (
-    <div className="month">
-      {!p.all && <button onClick={() => p.shift(-1)} aria-label="Previous month">‹</button>}
-      <strong>{p.range.label}</strong>
-      {!p.all && <button onClick={() => p.shift(1)} aria-label="Next month">›</button>}
-      <button className="month-all" onClick={p.toggleAll}>{p.all ? 'By month' : 'All time'}</button>
+    <div className="period">
+      <div className={'month' + (p.all ? ' all' : '')}>
+        <button onClick={() => p.shift(-1)} aria-label="Previous month" disabled={p.all}>‹</button>
+        <strong>{p.range.label}</strong>
+        <button onClick={() => p.shift(1)} aria-label="Next month" disabled={p.all}>›</button>
+      </div>
+      <button className={'chip-toggle' + (p.all ? ' on' : '')} onClick={p.toggleAll}>All</button>
     </div>
   )
 }

@@ -53,15 +53,10 @@ export function AutoEntries() {
 
   return (
     <>
-      <h3>Email auto-entries (OCBC)</h3>
+      <h3>Email auto-entries</h3>
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          OCBC alert emails in your Gmail are logged automatically: amount, time and merchant are read exactly,
-          and the title and category are chosen from your past entries or by AI. Emails it can't read safely are
-          left in Gmail with the label "Ivy/Needs review".
-        </p>
         {err && <div className="err">{err}</div>}
-        <label>Log alerts into</label>
+        <label>OCBC alerts go to</label>
         <select value={accountId} onChange={(e) => changeAccount(e.target.value)}>
           {d.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
@@ -75,22 +70,21 @@ export function AutoEntries() {
 
         {newKey && (
           <div className="perm" style={{ marginTop: 12 }}>
-            <b>Your key (shown only once):</b>
+            <b>Key · shown once</b>
             <div className="row" style={{ marginTop: 8 }}>
               <code style={{ wordBreak: 'break-all', flex: 1 }}>{newKey}</code>
               <button className="btn sm" onClick={() => copy(newKey, 'key')}>{copied === 'key' ? 'Copied' : 'Copy'}</button>
             </div>
-            <div className="muted small" style={{ marginTop: 6 }}>Paste it into the Gmail script's IVY_INGEST_KEY property. Don't share it.</div>
           </div>
         )}
 
         <div className="row" style={{ marginTop: 14 }}>
-          <button className="btn" onClick={generate}>{status?.exists ? 'Make a new key' : 'Turn on and make a key'}</button>
+          <button className="btn" onClick={generate}>{status?.exists ? 'New key' : 'Turn on'}</button>
           {status?.exists && <button className="btn danger" onClick={revoke}>Turn off</button>}
         </div>
 
         <details style={{ marginTop: 16 }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Set up the Gmail script (once)</summary>
+          <summary>Gmail script setup</summary>
           <ol style={{ lineHeight: 1.7 }}>
             <li>Open <b>script.google.com</b> with the Gmail account that gets OCBC alerts, and create a <b>New project</b>.</li>
             <li>Replace the code with the script below and save.</li>
