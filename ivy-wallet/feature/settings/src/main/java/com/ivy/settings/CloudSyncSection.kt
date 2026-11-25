@@ -1,5 +1,9 @@
 package com.ivy.settings
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +70,15 @@ internal fun CloudSyncSection() {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
+    // Notifications for entries added by email (Android 13+ needs the user's permission).
+    var notificationsOn by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     fun run(block: suspend () -> Unit) {
         scope.launch {
             busy = true
@@ -96,10 +110,10 @@ internal fun CloudSyncSection() {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Sign in", Modifier.weight(1f), enabled = !busy && email.isNotBlank() && password.isNotBlank()) {
-                    run { engine.signIn(email, password) }
+                    run { engine.signIn(email, password); askForNotifications() }
                 }
                 Action("Create account", Modifier.weight(1f), enabled = !busy && email.isNotBlank() && password.length >= 8) {
-                    run { engine.signUp(email, password) }
+                    run { engine.signUp(email, password); askForNotifications() }
                 }
             }
         } else {
@@ -125,6 +139,10 @@ internal fun CloudSyncSection() {
                 Action("Sync now", Modifier.weight(1f), enabled = !busy) { engine.requestSync() }
                 Action("Upload all", Modifier.weight(1f), enabled = !busy) { run { engine.uploadEverything() } }
                 Action("Sign out", Modifier.weight(1f), enabled = !busy, secondary = true) { engine.signOut() }
+            }
+            if (!notificationsOn) {
+                Spacer(Modifier.height(8.dp))
+                Action("Allow notifications for new entries", Modifier.fillMaxWidth(), enabled = true) { askForNotifications() }
             }
         }
         message?.let {

@@ -78,7 +78,7 @@ function installTrigger() {
 /** Run after Ivy Wallet is updated to understand a new email format: tries the "Needs review" emails again. */
 function retryNeedsReview() {
   const label = GmailApp.getUserLabelByName(REVIEW_LABEL)
-  if (!label) return
-  for (const thread of label.getThreads(0, 100)) thread.removeLabel(label)
+  PropertiesService.getScriptProperties().deleteProperty(DONE_KEY) // the server never logs one email twice
+  if (label) for (const thread of label.getThreads(0, 100)) thread.removeLabel(label)
   processOcbcAlerts()
 }

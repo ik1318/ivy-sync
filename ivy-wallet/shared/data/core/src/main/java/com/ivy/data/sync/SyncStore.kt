@@ -8,11 +8,26 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.buildJsonObject
 
 internal data class OutboxChange(val table: String, val rowId: String, val deleted: Boolean)
 
 internal data class OutboxBatch(val changes: List<OutboxChange>, val maxSeq: Long)
+
+/** A transaction that the email auto-entry feature added on the server (shown as a notification). */
+data class AutoEntry(
+    val id: String,
+    val type: String,
+    val amount: Double,
+    val title: String?,
+    val category: String?,
+    val currency: String?,
+)
+
+internal data class ApplyResult(val applied: Int, val newAuto: List<AutoEntry>)
 
 internal data class RemoteRecord(
     val table: String,
@@ -98,8 +113,9 @@ internal class SyncStore(private val room: IvyRoomDatabase) {
             .use { c -> if (c.moveToFirst()) c.toJson() else null }
 
     /** Applies remote changes without feeding them back into the outbox. */
-    fun applyRemote(records: List<RemoteRecord>): Int {
+    fun applyRemote(records: List<RemoteRecord>, notify: Boolean): ApplyResult {
         var applied = 0
+        val newAuto = ArrayList<AutoEntry>()
         room.runInTransaction {
             setState(SyncSchema.KEY_APPLYING, "1")
             try {
@@ -107,6 +123,9 @@ internal class SyncStore(private val room: IvyRoomDatabase) {
                     val table = SyncSchema.table(r.table) ?: continue
                     if (hasPending(r.table, r.rowId)) continue // local edit wins; it is pushed next
                     try {
+                        val auto = if (notify && table.name == "transactions" && r.data != null && !r.deleted) {
+                            autoEntryOrNull(r)
+                        } else null
                         if (r.deleted || r.data == null) {
                             db.execSQL(
                                 "DELETE FROM ${table.name} WHERE ${table.idExpr()} = ?",
@@ -115,6 +134,7 @@ internal class SyncStore(private val room: IvyRoomDatabase) {
                         } else {
                             upsert(table, r.data)
                         }
+                        auto?.let { newAuto += it }
                         applied++
                     } catch (e: Exception) {
                         // One bad row must not block the rest of the sync.
@@ -125,7 +145,34 @@ internal class SyncStore(private val room: IvyRoomDatabase) {
                 db.execSQL("DELETE FROM ${SyncSchema.STATE} WHERE key = '${SyncSchema.KEY_APPLYING}'")
             }
         }
-        return applied
+        return ApplyResult(applied, newAuto)
+    }
+
+    private fun queryString(sql: String, vararg args: String): String? =
+        db.query(sql, args.map { it as Any }.toTypedArray()).use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
+
+    /** New (not yet stored), recent, auto-logged transaction: worth a notification. */
+    private fun autoEntryOrNull(r: RemoteRecord): AutoEntry? {
+        val d = r.data ?: return null
+        val description = (d["description"] as? JsonPrimitive)?.contentOrNull ?: return null
+        if (!description.startsWith("Auto · ")) return null
+        val millis = (d["dateTime"] as? JsonPrimitive)?.longOrNull ?: return null
+        if (System.currentTimeMillis() - millis > 24 * 3600_000L) return null // old history, not news
+        if (queryString("SELECT id FROM transactions WHERE id = ?", r.rowId) != null) return null // already had it
+        val amount = (d["amount"] as? JsonPrimitive)?.doubleOrNull ?: return null
+        val category = (d["categoryId"] as? JsonPrimitive)?.contentOrNull
+            ?.let { queryString("SELECT name FROM categories WHERE id = ?", it) }
+        val account = (d["accountId"] as? JsonPrimitive)?.contentOrNull
+        val currency = account?.let { queryString("SELECT currency FROM accounts WHERE id = ?", it) }
+            ?: queryString("SELECT currency FROM settings LIMIT 1")
+        return AutoEntry(
+            id = r.rowId,
+            type = (d["type"] as? JsonPrimitive)?.contentOrNull ?: "EXPENSE",
+            amount = amount,
+            title = (d["title"] as? JsonPrimitive)?.contentOrNull,
+            category = category,
+            currency = currency,
+        )
     }
 
     private fun localColumns(table: String): Set<String> =

@@ -66,6 +66,10 @@ class SyncEngine @Inject constructor(
     private val _status = MutableStateFlow(SyncStatus(email = client.currentSession()?.email))
     val status: StateFlow<SyncStatus> = _status
 
+    /** Called (on a background thread) when auto-logged entries arrive from the server. */
+    @Volatile
+    var onAutoEntries: ((List<AutoEntry>) -> Unit)? = null
+
     private var loop: Job? = null
     private var socket: WebSocket? = null
     private var observer: InvalidationTracker.Observer? = null
@@ -95,6 +99,11 @@ class SyncEngine @Inject constructor(
 
     fun requestSync() {
         trigger.trySend(Unit)
+    }
+
+    /** One full sync right now (used by the background worker). No-op when signed out. */
+    suspend fun syncNow() {
+        if (isSignedIn) syncOnce()
     }
 
     suspend fun signIn(email: String, password: String) = withContext(Dispatchers.IO) {
@@ -248,11 +257,15 @@ class SyncEngine @Inject constructor(
 
         // 2. pull remote changes
         var cursor = store.getState(SyncSchema.KEY_CURSOR)?.toLongOrNull() ?: 0L
+        val firstSync = cursor == 0L // the initial download is history, not news
         var appliedAny = false
+        val newAuto = ArrayList<AutoEntry>()
         while (true) {
             val page = client.pull(cursor, BATCH)
             if (page.isEmpty()) break
-            if (store.applyRemote(page) > 0) appliedAny = true
+            val result = store.applyRemote(page, notify = !firstSync)
+            if (result.applied > 0) appliedAny = true
+            newAuto += result.newAuto
             cursor = page.last().seq
             store.setState(SyncSchema.KEY_CURSOR, cursor.toString())
             if (page.size < BATCH) break
@@ -262,6 +275,7 @@ class SyncEngine @Inject constructor(
             room.invalidationTracker.refreshVersionsAsync()
             dataObserver.post(DataWriteEvent.AllDataChange)
         }
+        if (newAuto.isNotEmpty()) runCatching { onAutoEntries?.invoke(newAuto) }
         _status.update {
             it.copy(
                 syncing = false,
