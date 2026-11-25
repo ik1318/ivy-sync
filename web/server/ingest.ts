@@ -36,9 +36,12 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 const title = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40)
 
+let lastAiError: string | null = null
+
 async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; category: string | null } | null> {
+  lastAiError = null
   const key = process.env.GROQ_API_KEY
-  if (!key) return null
+  if (!key) { lastAiError = 'GROQ_API_KEY is not set in this deployment'; return null }
   const hour = new Date(p.time + 8 * 3600_000).getUTCHours()
   const prompt = {
     task: 'Name and categorise one bank transaction the way this person does.',
@@ -70,12 +73,18 @@ async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; categ
         ],
       }),
     })
-    if (!r.ok) return null
+    if (!r.ok) {
+      const detail = await r.text().catch(() => '')
+      lastAiError = `Groq answered ${r.status}: ${detail.replace(/gsk_[A-Za-z0-9]+/g, '***').slice(0, 200)}`
+      return null
+    }
     const j = await r.json() as { choices?: { message?: { content?: string } }[] }
     const out = JSON.parse(j.choices?.[0]?.message?.content ?? '{}') as { title?: unknown; category?: unknown }
     const t = typeof out.title === 'string' ? out.title.trim().slice(0, 40) : ''
+    if (!t) lastAiError = 'Groq returned no title'
     return t ? { title: t, category: typeof out.category === 'string' ? out.category : null } : null
-  } catch {
+  } catch (e) {
+    lastAiError = 'Groq call failed: ' + (e instanceof Error ? e.name : 'error')
     return null
   } finally {
     clearTimeout(timer)
@@ -134,7 +143,7 @@ export default async function handler(req: Req, res: ServerResponse) {
   })
   const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
   if (dryRun) {
-    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), category: categoryName, account: account.name, description: row.description })
+    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), aiError: source === 'ai' || source === 'memory' ? null : lastAiError, category: categoryName, account: account.name, description: row.description })
   }
   const { data, error } = await db.rpc('ingest_transaction', { p_key: key, p_message_id: messageId, p_row: row })
   if (error) return send(res, 502, { error: 'write_failed' })
