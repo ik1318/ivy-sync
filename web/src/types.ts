@@ -113,11 +113,16 @@ export interface Tag {
   color: number
   icon: string | null
   orderNum: number
+  dateTime: number
+  isDeleted: number
+  lastSyncedTime: number
 }
 
 export interface TagAssociation {
   tagId: string
   associatedId: string
+  lastSyncedTime: number
+  isDeleted: number
 }
 
 /** server table name -> row type */

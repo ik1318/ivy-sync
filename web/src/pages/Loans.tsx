@@ -3,6 +3,7 @@ import { accountCurrency, money } from '../calc'
 import { useData } from '../data'
 import { blank } from '../defaults'
 import { store } from '../store'
+import { deleteLoan, deleteLoanRecord } from '../loans'
 import { ColorPicker, Dot, Field, Modal, dateInput, fromDateInput, useAction } from '../ui'
 import type { Loan, LoanRecord, LoanRecordType, LoanType } from '../types'
 
@@ -41,8 +42,7 @@ function LoanModal({ loan, onClose }: { loan?: Loan; onClose: () => void }) {
   })
   const remove = () => run(async () => {
     if (!loan || !confirm(`Delete loan "${loan.name}" and its records?`)) return
-    for (const r of d.loanRecords) if (r.loanId === loan.id) await store.remove('loan_records', r.id)
-    await store.remove('loans', loan.id)
+    await deleteLoan(loan)
     onClose()
   })
   return (
@@ -105,7 +105,7 @@ function RecordsModal({ loan, onClose }: { loan: Loan; onClose: () => void }) {
               <div className="muted" style={{ fontSize: 12 }}>{new Date(r.dateTime).toLocaleDateString()}</div>
             </div>
             <div>{money(r.amount, cur)}</div>
-            <button className="btn danger" onClick={() => confirm('Delete record?') && store.remove('loan_records', r.id)}>×</button>
+            <button className="btn danger" onClick={() => confirm('Delete record?') && deleteLoanRecord(r)}>×</button>
           </div>
         ))}
       </div>

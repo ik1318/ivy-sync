@@ -4,7 +4,8 @@ import { accountBalance, accountCurrency, convert, inRange, monthRange, splitIds
 import { blank } from '../defaults'
 import type { Store } from '../store'
 import { deleteRule, pay, saveRule, skip } from '../planned'
-import type { Account, Category, Loan, PlannedPaymentRule, Transaction } from '../types'
+import { deleteLoan, deleteLoanRecord, syncLoanTransaction } from '../loans'
+import type { Account, Category, Loan, LoanRecord, PlannedPaymentRule, Tag, Transaction } from '../types'
 
 /**
  * Every AI tool (read and write) for Ivy data. Shared by the local MCP server (mcp/) and the
@@ -54,8 +55,23 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
   const toBase = (amount: number, accountId: string, accs: Map<string, Account>, ctx: Ctx) =>
     convert(amount, accountCurrency(accs.get(accountId), ctx), ctx.base, ctx)
 
+  function tagsOf(id: string): string[] {
+    if (!store) return []
+    const names: string[] = []
+    for (const a of store.maps.tags_association.values()) {
+      if (a.associatedId === id) {
+        const tag = store.maps.tags.get(a.tagId)
+        if (tag) names.push(tag.name)
+      }
+    }
+    return names
+  }
+
   function txView(t: Transaction, accs: Map<string, Account>, cats: Map<string, Category>) {
+    const tags = tagsOf(t.id)
     return {
+      ...(tags.length ? { tags } : {}),
+      ...(t.loanId ? { loanId: t.loanId } : {}),
       id: t.id,
       type: t.type,
       amount: t.amount,
@@ -148,11 +164,14 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
     account: z.string().optional(), category: z.string().optional(), type: TX_TYPE.optional(),
     search: z.string().optional().describe('matches title, description, category, account, amount'),
     planned: z.boolean().optional().describe('true = only upcoming planned, false = only done'),
+    tag: z.string().optional().describe('tag name or ID'),
     limit: z.number().int().min(1).max(500).default(50), offset: z.number().int().min(0).default(0),
   }, safe(async (a) => {
     const { m, accounts, categories, txs } = await fresh()
     const acc = a.account ? findByIdOrName(accounts, a.account, 'account') : null
     const cat = a.category ? findByIdOrName(categories, a.category, 'category') : null
+    const tag = a.tag ? findByIdOrName([...m.tags.values()], a.tag, 'tag') : null
+    const tagged = tag ? new Set([...m.tags_association.values()].filter((x) => x.tagId === tag.id).map((x) => x.associatedId)) : null
     const r = rangeFrom(a.from, a.to)
     const s = a.search?.toLowerCase()
     const rows = txs.filter((t) => {
@@ -162,6 +181,7 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
       if (acc && t.accountId !== acc.id && t.toAccountId !== acc.id) return false
       if (cat && t.categoryId !== cat.id) return false
       if (a.type && t.type !== a.type) return false
+      if (tagged && !tagged.has(t.id)) return false
       if (s) {
         const hay = [t.title, t.description, t.categoryId ? m.categories.get(t.categoryId)?.name : '', m.accounts.get(t.accountId)?.name, String(t.amount)]
         if (!hay.some((x) => x?.toLowerCase().includes(s))) return false
@@ -318,16 +338,18 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
 
   server.tool('create_account', 'Create an account.', {
     name: z.string(), currency: z.string().optional().describe('e.g. SGD; defaults to the base currency'),
-    includeInBalance: z.boolean().default(true), color: z.number().int().optional(),
+    includeInBalance: z.boolean().default(true), color: z.number().int().optional().describe('ARGB color as a signed 32-bit int'),
+    icon: z.string().optional().describe("Ivy icon name, e.g. 'cash', 'bank', 'wallet'"),
   }, safe(async (a) => {
     const { accounts, ctx } = await fresh()
-    const row = blank('accounts', { name: a.name, currency: (a.currency ?? ctx.base).toUpperCase(), includeInBalance: a.includeInBalance ? 1 : 0, orderNum: accounts.length, ...(a.color != null ? { color: a.color } : {}) })
+    const row = blank('accounts', { name: a.name, currency: (a.currency ?? ctx.base).toUpperCase(), includeInBalance: a.includeInBalance ? 1 : 0, orderNum: accounts.length, icon: a.icon ?? null, ...(a.color != null ? { color: a.color } : {}) })
     await store.save('accounts', row)
     return { created: { id: row.id, name: row.name, currency: row.currency } }
   }))
 
   server.tool('update_account', 'Rename or change an account.', {
     account: z.string(), name: z.string().optional(), currency: z.string().optional(), includeInBalance: z.boolean().optional(), color: z.number().int().optional(),
+    icon: z.string().nullable().optional(),
   }, safe(async (a) => {
     const { accounts } = await fresh()
     const acc = findByIdOrName(accounts, a.account, 'account')
@@ -336,6 +358,7 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
     if (a.currency) next.currency = a.currency.toUpperCase()
     if (a.includeInBalance !== undefined) next.includeInBalance = a.includeInBalance ? 1 : 0
     if (a.color != null) next.color = a.color
+    if (a.icon !== undefined) next.icon = a.icon
     await store.save('accounts', next)
     return { updated: { id: next.id, name: next.name, currency: next.currency } }
   }))
@@ -349,17 +372,17 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
     return { deleted: acc.name, transactionsDeleted: used.length }
   }))
 
-  server.tool('create_category', 'Create a category.', { name: z.string(), color: z.number().int().optional() }, safe(async (a) => {
+  server.tool('create_category', 'Create a category.', { name: z.string(), color: z.number().int().optional(), icon: z.string().optional() }, safe(async (a) => {
     const { categories } = await fresh()
-    const row = blank('categories', { name: a.name, orderNum: categories.length, ...(a.color != null ? { color: a.color } : {}) })
+    const row = blank('categories', { name: a.name, orderNum: categories.length, icon: a.icon ?? null, ...(a.color != null ? { color: a.color } : {}) })
     await store.save('categories', row)
     return { created: { id: row.id, name: row.name } }
   }))
 
-  server.tool('update_category', 'Rename or recolor a category.', { category: z.string(), name: z.string().optional(), color: z.number().int().optional() }, safe(async (a) => {
+  server.tool('update_category', 'Rename, recolor or change the icon of a category.', { category: z.string(), name: z.string().optional(), color: z.number().int().optional(), icon: z.string().nullable().optional() }, safe(async (a) => {
     const { categories } = await fresh()
     const c = findByIdOrName(categories, a.category, 'category')
-    const next: Category = { ...c, name: a.name ?? c.name, color: a.color ?? c.color }
+    const next: Category = { ...c, name: a.name ?? c.name, color: a.color ?? c.color, icon: a.icon !== undefined ? a.icon : c.icon }
     await store.save('categories', next)
     return { updated: { id: next.id, name: next.name } }
   }))
@@ -477,55 +500,162 @@ export function registerTools(server: McpServer, getStore: () => Promise<Store>)
   server.tool('create_loan', 'Create a loan. BORROW = money I owe; LEND = money owed to me.', {
     name: z.string(), type: z.enum(['BORROW', 'LEND']), amount: z.number().positive(),
     account: z.string().optional(), note: z.string().optional(), date: z.string().optional(),
+    createTransaction: z.boolean().default(false).describe('Also add the money to/from the account as a transaction (needs account), like the phone option'),
   }, safe(async (a) => {
     const { m, accounts } = await fresh()
+    if (a.createTransaction && !a.account) throw new Error('createTransaction needs an account')
     const row = blank('loans', {
       name: a.name, type: a.type, amount: a.amount, orderNum: m.loans.size, note: a.note ?? null,
       accountId: a.account ? findByIdOrName(accounts, a.account, 'account').id : null, dateTime: parseDate(a.date) ?? Date.now(),
     })
     await store.save('loans', row)
-    return { created: { id: row.id, name: row.name } }
+    const tx = await syncLoanTransaction({ loan: row, create: a.createTransaction, accountId: row.accountId, amount: row.amount, time: row.dateTime ?? Date.now() }, store)
+    return { created: { id: row.id, name: row.name }, transaction: tx ? txView(tx, m.accounts, m.categories) : undefined }
   }))
 
   server.tool('update_loan', 'Change a loan (pass only what changes).', {
     id: z.string(), name: z.string().optional(), amount: z.number().positive().optional(), note: z.string().nullable().optional(),
+    type: z.enum(['BORROW', 'LEND']).optional(), account: z.string().nullable().optional(), date: z.string().optional(),
+    createTransaction: z.boolean().optional().describe('true = keep a linked transaction in the account, false = remove it'),
   }, safe(async (a) => {
-    const { m } = await fresh()
+    const { m, accounts } = await fresh()
     const l = m.loans.get(a.id)
     if (!l) throw new Error(`No loan with id ${a.id}`)
-    const next: Loan = { ...l, name: a.name ?? l.name, amount: a.amount ?? l.amount, note: a.note !== undefined ? a.note : l.note }
+    const next: Loan = {
+      ...l, name: a.name ?? l.name, amount: a.amount ?? l.amount, note: a.note !== undefined ? a.note : l.note, type: a.type ?? l.type,
+      accountId: a.account === undefined ? l.accountId : a.account ? findByIdOrName(accounts, a.account, 'account').id : null,
+      dateTime: a.date ? parseDate(a.date) : l.dateTime,
+    }
     await store.save('loans', next)
+    const hasTx = [...m.transactions.values()].some((t) => t.loanId === l.id && !t.loanRecordId)
+    const create = a.createTransaction ?? hasTx
+    if (create || hasTx) await syncLoanTransaction({ loan: next, create, accountId: next.accountId, amount: next.amount, time: next.dateTime ?? Date.now() }, store)
     return { updated: { id: next.id, name: next.name } }
   }))
 
-  server.tool('delete_loan', 'Delete a loan and its records.', { id: z.string(), confirm: z.literal(true).describe('Set true only after the user explicitly confirmed this deletion in the conversation') }, safe(async (a) => {
+  server.tool('delete_loan', 'Delete a loan, its records and their linked transactions.', { id: z.string(), confirm: z.literal(true).describe('Set true only after the user explicitly confirmed this deletion in the conversation') }, safe(async (a) => {
     const { m } = await fresh()
-    if (!m.loans.has(a.id)) throw new Error(`No loan with id ${a.id}`)
-    for (const r of m.loan_records.values()) if (r.loanId === a.id) await store.remove('loan_records', r.id)
-    await store.remove('loans', a.id)
+    const l = m.loans.get(a.id)
+    if (!l) throw new Error(`No loan with id ${a.id}`)
+    await deleteLoan(l, store)
     return { deleted: a.id }
   }))
 
   server.tool('add_loan_record', 'Record a payment (DECREASE) or an increase on a loan.', {
     loanId: z.string(), amount: z.number().positive(), recordType: z.enum(['DECREASE', 'INCREASE']).default('DECREASE'),
     interest: z.boolean().default(false), note: z.string().optional(), date: z.string().optional(),
+    account: z.string().optional().describe("defaults to the loan's account"),
+    createTransaction: z.boolean().default(false).describe('Also move the money in the account as a transaction, like the phone option'),
   }, safe(async (a) => {
-    const { m } = await fresh()
+    const { m, accounts } = await fresh()
     const l = m.loans.get(a.loanId)
     if (!l) throw new Error(`No loan with id ${a.loanId}`)
+    const accountId = a.account ? findByIdOrName(accounts, a.account, 'account').id : l.accountId
+    if (a.createTransaction && !accountId) throw new Error('createTransaction needs an account')
     const row = blank('loan_records', {
       loanId: l.id, amount: a.amount, loanRecordType: a.recordType, interest: a.interest ? 1 : 0,
-      note: a.note ?? null, dateTime: parseDate(a.date) ?? Date.now(), accountId: l.accountId,
+      note: a.note ?? null, dateTime: parseDate(a.date) ?? Date.now(), accountId,
     })
     await store.save('loan_records', row)
+    await syncLoanTransaction({ loan: l, record: row, create: a.createTransaction, accountId, amount: row.amount, time: row.dateTime, title: row.note }, store)
     return { created: { id: row.id }, loan: loanTotals(l.id, l.amount, [...m.loan_records.values()]) }
   }))
 
-  server.tool('delete_loan_record', 'Delete one loan record.', { id: z.string(), confirm: z.literal(true).describe('Set true only after the user explicitly confirmed this deletion in the conversation') }, safe(async (a) => {
+  server.tool('update_loan_record', 'Change a loan record (pass only what changes).', {
+    id: z.string(), amount: z.number().positive().optional(), recordType: z.enum(['DECREASE', 'INCREASE']).optional(),
+    interest: z.boolean().optional(), note: z.string().nullable().optional(), date: z.string().optional(), account: z.string().nullable().optional(),
+    createTransaction: z.boolean().optional().describe('true = keep a linked transaction, false = remove it'),
+  }, safe(async (a) => {
+    const { m, accounts } = await fresh()
+    const r = m.loan_records.get(a.id)
+    if (!r) throw new Error(`No loan record with id ${a.id}`)
+    const l = m.loans.get(r.loanId)
+    if (!l) throw new Error('This record belongs to a loan that no longer exists')
+    const next: LoanRecord = {
+      ...r, amount: a.amount ?? r.amount, loanRecordType: a.recordType ?? r.loanRecordType,
+      interest: a.interest === undefined ? r.interest : a.interest ? 1 : 0, note: a.note !== undefined ? a.note : r.note,
+      dateTime: a.date ? parseDate(a.date) ?? r.dateTime : r.dateTime,
+      accountId: a.account === undefined ? r.accountId : a.account ? findByIdOrName(accounts, a.account, 'account').id : null,
+    }
+    await store.save('loan_records', next)
+    const hasTx = [...m.transactions.values()].some((t) => t.loanRecordId === r.id)
+    const create = a.createTransaction ?? hasTx
+    if (create || hasTx) await syncLoanTransaction({ loan: l, record: next, create, accountId: next.accountId, amount: next.amount, time: next.dateTime, title: next.note }, store)
+    return { updated: { id: next.id }, loan: loanTotals(l.id, l.amount, [...m.loan_records.values()]) }
+  }))
+
+  server.tool('delete_loan_record', 'Delete one loan record and its linked transaction.', { id: z.string(), confirm: z.literal(true).describe('Set true only after the user explicitly confirmed this deletion in the conversation') }, safe(async (a) => {
     const { m } = await fresh()
-    if (!m.loan_records.has(a.id)) throw new Error(`No loan record with id ${a.id}`)
-    await store.remove('loan_records', a.id)
+    const r = m.loan_records.get(a.id)
+    if (!r) throw new Error(`No loan record with id ${a.id}`)
+    await deleteLoanRecord(r, store)
     return { deleted: a.id }
+  }))
+
+  // ----- tags -----
+
+  server.tool('list_tags', 'All tags with how many transactions use each.', {}, safe(async () => {
+    const { m } = await fresh()
+    const counts = new Map<string, number>()
+    for (const x of m.tags_association.values()) counts.set(x.tagId, (counts.get(x.tagId) ?? 0) + 1)
+    return [...m.tags.values()].sort((x, y) => x.orderNum - y.orderNum)
+      .map((t) => ({ id: t.id, name: t.name, description: t.description, transactions: counts.get(t.id) ?? 0 }))
+  }))
+
+  server.tool('create_tag', 'Create a tag.', { name: z.string(), description: z.string().optional(), color: z.number().int().optional() }, safe(async (a) => {
+    const { m } = await fresh()
+    const row = blank('tags', { name: a.name, description: a.description ?? null, orderNum: m.tags.size, dateTime: Date.now(), lastSyncedTime: Date.now(), ...(a.color != null ? { color: a.color } : {}) })
+    await store.save('tags', row)
+    return { created: { id: row.id, name: row.name } }
+  }))
+
+  server.tool('update_tag', 'Rename or change a tag.', { tag: z.string(), name: z.string().optional(), description: z.string().nullable().optional(), color: z.number().int().optional() }, safe(async (a) => {
+    const { m } = await fresh()
+    const t = findByIdOrName([...m.tags.values()], a.tag, 'tag')
+    const next: Tag = { ...t, name: a.name ?? t.name, description: a.description !== undefined ? a.description : t.description, color: a.color ?? t.color }
+    await store.save('tags', next)
+    return { updated: { id: next.id, name: next.name } }
+  }))
+
+  server.tool('delete_tag', 'Delete a tag (transactions stay, they just lose the tag).', { tag: z.string(), confirm: z.literal(true).describe('Set true only after the user explicitly confirmed this deletion in the conversation') }, safe(async (a) => {
+    const { m } = await fresh()
+    const t = findByIdOrName([...m.tags.values()], a.tag, 'tag')
+    const links = [...m.tags_association.values()].filter((x) => x.tagId === t.id).map((x) => `${x.tagId}|${x.associatedId}`)
+    await store.removeMany('tags_association', links)
+    await store.remove('tags', t.id)
+    return { deleted: t.name, untagged: links.length }
+  }))
+
+  server.tool('tag_transaction', 'Add a tag to a transaction (creates the tag if it does not exist).', { transactionId: z.string(), tag: z.string() }, safe(async (a) => {
+    const { m } = await fresh()
+    if (!m.transactions.has(a.transactionId)) throw new Error(`No transaction with id ${a.transactionId}`)
+    let t = [...m.tags.values()].find((x) => x.id === a.tag || x.name.toLowerCase() === a.tag.trim().toLowerCase())
+    if (!t) {
+      t = blank('tags', { name: a.tag.trim(), orderNum: m.tags.size, dateTime: Date.now(), lastSyncedTime: Date.now() })
+      await store.save('tags', t)
+    }
+    await store.save('tags_association', blank('tags_association', { tagId: t.id, associatedId: a.transactionId, lastSyncedTime: Date.now() }))
+    return { tagged: a.transactionId, tag: t.name }
+  }))
+
+  server.tool('untag_transaction', 'Remove a tag from a transaction.', { transactionId: z.string(), tag: z.string() }, safe(async (a) => {
+    const { m } = await fresh()
+    const t = findByIdOrName([...m.tags.values()], a.tag, 'tag')
+    await store.remove('tags_association', `${t.id}|${a.transactionId}`)
+    return { untagged: a.transactionId, tag: t.name }
+  }))
+
+  // ----- ordering -----
+
+  server.tool('reorder', 'Set the display order of accounts, categories, budgets or loans (list names or IDs, first = top).', {
+    kind: z.enum(['accounts', 'categories', 'budgets', 'loans']), order: z.array(z.string()).min(1),
+  }, safe(async (a) => {
+    const { m } = await fresh()
+    const list = [...(m[a.kind] as Map<string, { id: string; name: string }>).values()]
+    const ordered = a.order.map((k) => findByIdOrName(list, k, a.kind.slice(0, -1)))
+    const rows = ordered.map((x, i) => (a.kind === 'budgets' ? { ...x, orderId: i } : { ...x, orderNum: i }))
+    await store.saveMany(a.kind, rows as never)
+    return { order: ordered.map((x) => x.name) }
   }))
 
   // ----- write: settings & rates -----
