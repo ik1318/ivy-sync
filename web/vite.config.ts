@@ -5,5 +5,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   // Never ship source maps: they expose the original source to anyone with dev tools open.
-  build: { sourcemap: false },
+  // Fonts must stay real files: the Content-Security-Policy only allows fonts from our own origin, not data: URIs.
+  build: { sourcemap: false, assetsInlineLimit: 0 },
 })
