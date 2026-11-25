@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import script from '../../../integrations/gmail-ocbc.gs?raw'
 import { useData } from '../data'
 import { supabase } from '../supabase'
+import { copyText } from '../ui'
 
 interface Status { exists: boolean; account_id?: string | null; created_at?: string; last_used_at?: string | null; logged?: number }
 
@@ -46,9 +47,9 @@ export function AutoEntries() {
     await load()
   }
   const copy = async (text: string, what: string) => {
-    await navigator.clipboard.writeText(text)
-    setCopied(what)
-    setTimeout(() => setCopied(null), 1500)
+    const ok = await copyText(text)
+    setCopied(ok ? what : what + '-failed')
+    setTimeout(() => setCopied(null), 2500)
   }
 
   return (
@@ -73,7 +74,7 @@ export function AutoEntries() {
             <b>Key · shown once</b>
             <div className="row" style={{ marginTop: 8 }}>
               <code style={{ wordBreak: 'break-all', flex: 1 }}>{newKey}</code>
-              <button className="btn sm" onClick={() => copy(newKey, 'key')}>{copied === 'key' ? 'Copied' : 'Copy'}</button>
+              <button className="btn sm" onClick={() => copy(newKey, 'key')}>{copied === 'key' ? 'Copied' : copied === 'key-failed' ? 'Select it' : 'Copy'}</button>
             </div>
           </div>
         )}
@@ -93,6 +94,8 @@ export function AutoEntries() {
             <li>Choose the function <code>installTrigger</code> and press <b>Run</b>; approve the permission prompt.</li>
           </ol>
           <button className="btn ghost sm" onClick={() => copy(script, 'script')}>{copied === 'script' ? 'Copied' : 'Copy script'}</button>
+          {copied === 'script-failed' && <div className="err">Your browser blocked copying. Click in the box below, press Ctrl+A, then Ctrl+C.</div>}
+          <textarea className="script-box" readOnly value={script} rows={10} onFocus={(e) => e.currentTarget.select()} />
         </details>
       </div>
     </>

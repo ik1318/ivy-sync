@@ -282,3 +282,4 @@ code { word-break: break-all; }
 .side a { transition: background .2s var(--ease), color .2s, transform .2s var(--spring); }
 .file-btn { cursor: pointer; width: fit-content; margin: 0; color: var(--text); font-size: 14px; }
 body { transition: none; }
+.script-box { margin-top: 10px; font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre; resize: vertical; }
