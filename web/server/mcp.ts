@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { registerTools } from '../src/ai/tools'
 import { Store } from '../src/store'
 import { SUPABASE_KEY, SUPABASE_URL } from '../src/supabase'
-import { PUBLIC_ORIGIN } from './origin'
+import { originFor } from './origin'
 
 /**
  * Online MCP endpoint for AI apps (e.g. Claude custom connectors on web and phone).
@@ -29,9 +29,9 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(JSON.stringify(body))
 }
 
-function unauthorized(res: ServerResponse, description: string) {
+function unauthorized(req: IncomingMessage, res: ServerResponse, description: string) {
   send(res, 401, { error: 'invalid_token', error_description: description }, {
-    'WWW-Authenticate': `Bearer error="invalid_token", resource_metadata="${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource"`,
+    'WWW-Authenticate': `Bearer error="invalid_token", resource_metadata="${originFor(req)}/.well-known/oauth-protected-resource"`,
   })
 }
 
@@ -47,18 +47,18 @@ function jwtClaims(token: string): Record<string, unknown> | null {
 export default async function handler(req: Req, res: ServerResponse) {
   const header = req.headers.authorization ?? ''
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
-  if (!token) return unauthorized(res, 'Sign in required')
+  if (!token) return unauthorized(req, res, 'Sign in required')
 
   // Only OAuth tokens issued to an approved AI app are accepted here.
   const claims = jwtClaims(token)
-  if (!claims || typeof claims.client_id !== 'string') return unauthorized(res, 'An OAuth access token is required')
+  if (!claims || typeof claims.client_id !== 'string') return unauthorized(req, res, 'An OAuth access token is required')
 
   const client = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   })
   const { data, error } = await client.auth.getUser(token) // verifies signature, expiry and revocation
-  if (error || !data.user) return unauthorized(res, 'Token is invalid, expired or revoked')
+  if (error || !data.user) return unauthorized(req, res, 'Token is invalid, expired or revoked')
 
   if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' })
 

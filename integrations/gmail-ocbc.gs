@@ -13,7 +13,7 @@
  *  3. Run `installTrigger` once and approve the Gmail permission prompt.
  */
 
-const IVY_URL = 'https://ivy-wallet-tau.vercel.app/api/ingest'
+const IVY_URL = 'https://ivywallet.vercel.app/api/ingest'
 const QUERY = '(from:notifications@ocbc.com OR from:noreply@notify.ocbc.com) newer_than:3d -in:trash'
 const DONE_KEY = 'ivyProcessedIds'
 
