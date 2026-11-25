@@ -3,7 +3,7 @@
 //   npm run build:api
 import { build } from 'esbuild'
 
-const entries = { mcp: 'server/mcp.ts', 'oauth-protected-resource': 'server/protected-resource.ts' }
+const entries = { mcp: 'server/mcp.ts', 'oauth-protected-resource': 'server/protected-resource.ts', ingest: 'server/ingest.ts' }
 for (const [name, entry] of Object.entries(entries)) {
   await build({
     entryPoints: [entry],

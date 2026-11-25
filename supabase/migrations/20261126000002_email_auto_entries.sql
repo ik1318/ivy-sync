@@ -1,0 +1,10 @@
+-- Email auto-entries: one hashed ingest key per user, narrow SECURITY DEFINER functions.
+-- (Applied to the project as migrations email_auto_entries + email_auto_entries_narrow_grants;
+--  see those for the full function bodies. Summary of the security model:)
+--  * ingest_keys / ingested_emails: RLS on, no policies, no grants -> no direct access.
+--  * create_ingest_key / ingest_key_status / set_ingest_account / revoke_ingest_key: signed-in user only,
+--    act on auth.uid()'s own row. The key is returned once; only its SHA-256 is stored.
+--  * ingest_context(key): anon may call; returns account/category names, merchant memory and recent
+--    example titles for the key's owner only.
+--  * ingest_transaction(key, message_id, row): anon may call; validates a plain INCOME/EXPENSE row
+--    into one of the owner's accounts/categories, logs each email id at most once.

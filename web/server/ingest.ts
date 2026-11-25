@@ -1,0 +1,146 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createClient } from '@supabase/supabase-js'
+import { blank } from '../src/defaults'
+import { parseOcbcAlert, type ParsedAlert } from '../src/ingest/parse'
+import { SUPABASE_KEY, SUPABASE_URL } from '../src/supabase'
+
+/**
+ * POST /api/ingest — called by the Gmail Apps Script for each OCBC alert email.
+ *
+ *  Authorization: Bearer <ingest key>   (generated in Settings; only its hash is stored)
+ *  Body: { messageId, subject, body }
+ *
+ * 1. Facts (amount, time, merchant) come from exact parsing; unknown formats are never logged.
+ * 2. Title + category: your earlier choice for the same merchant if any, else Groq AI picking
+ *    from your own categories, else just the merchant name.
+ * 3. Written through narrow database functions that only accept this key and only allow adding
+ *    a plain income/expense to one of your accounts, once per email.
+ */
+
+type Req = IncomingMessage & { body?: unknown }
+interface Ctx {
+  account_id: string | null
+  base_currency: string | null
+  accounts: { id: string; name: string; currency: string | null }[]
+  categories: { id: string; name: string }[]
+  memory: { merchant: string; title: string | null; categoryId: string | null }[]
+  examples: { title: string; category: string | null; amount: number; hour: number }[]
+}
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(body))
+}
+
+const title = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40)
+
+async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; category: string | null } | null> {
+  const key = process.env.GROQ_API_KEY
+  if (!key) return null
+  const hour = new Date(p.time + 8 * 3600_000).getUTCHours()
+  const prompt = {
+    task: 'Name and categorise one bank transaction the way this person does.',
+    rules: [
+      'Return JSON {"title": string, "category": string|null}.',
+      'title: 1-3 words describing what it most likely was (e.g. "Lunch", "Groceries", "Grab ride", "Rent"), not the raw merchant code.',
+      'category: exactly one name from categories, or null if none fits.',
+      'Use the time of day and amount (e.g. ~$5-15 food place around 11:00-15:00 is Lunch).',
+      'Follow the style of the examples.',
+    ],
+    categories: ctx.categories.map((c) => c.name),
+    examples: ctx.examples.slice(0, 40),
+    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, hourSGT: hour, method: p.kind === 'card' ? 'card' : 'PayNow transfer' },
+  }
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 8000)
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'You categorise personal finance transactions. Reply with JSON only.' },
+          { role: 'user', content: JSON.stringify(prompt) },
+        ],
+      }),
+    })
+    if (!r.ok) return null
+    const j = await r.json() as { choices?: { message?: { content?: string } }[] }
+    const out = JSON.parse(j.choices?.[0]?.message?.content ?? '{}') as { title?: unknown; category?: unknown }
+    const t = typeof out.title === 'string' ? out.title.trim().slice(0, 40) : ''
+    return t ? { title: t, category: typeof out.category === 'string' ? out.category : null } : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export default async function handler(req: Req, res: ServerResponse) {
+  if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' })
+  const auth = req.headers.authorization ?? ''
+  const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  if (!/^ivy_[0-9a-f]{64}$/.test(key)) return send(res, 401, { error: 'bad_key' })
+
+  const b = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as { messageId?: unknown; subject?: unknown; body?: unknown; dryRun?: unknown } | undefined
+  const dryRun = b?.dryRun === true
+  const messageId = typeof b?.messageId === 'string' ? b.messageId : ''
+  const subject = typeof b?.subject === 'string' ? b.subject.slice(0, 500) : ''
+  const body = typeof b?.body === 'string' ? b.body.slice(0, 20_000) : ''
+  if (!messageId || !body) return send(res, 400, { error: 'missing_fields' })
+
+  let parsed: ParsedAlert | null
+  try { parsed = parseOcbcAlert(subject, body) } catch { parsed = null }
+  if (!parsed) return send(res, 422, { status: 'unrecognized' })
+
+  const db = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  const { data: ctxData, error: ctxErr } = await db.rpc('ingest_context', { p_key: key })
+  if (ctxErr) return send(res, ctxErr.message.includes('Invalid ingest key') ? 401 : 502, { error: 'context_failed' })
+  const ctx = ctxData as Ctx
+
+  const account = ctx.accounts.find((a) => a.id === ctx.account_id) ?? ctx.accounts.find((a) => a.name.toLowerCase() === 'ocbc')
+  if (!account) return send(res, 409, { status: 'no_account', message: 'Choose the account for OCBC alerts in Settings.' })
+  const accCurrency = (account.currency || ctx.base_currency || 'SGD').toUpperCase()
+  if (parsed.currency !== accCurrency) return send(res, 422, { status: 'currency_mismatch', currency: parsed.currency })
+
+  // Title and category: your earlier choice for this merchant, else AI, else the merchant name.
+  const remembered = ctx.memory.find((m) => m.merchant.toLowerCase() === parsed.merchant.toLowerCase())
+  let chosenTitle = remembered?.title ?? null
+  let categoryId = remembered && ctx.categories.some((c) => c.id === remembered.categoryId) ? remembered.categoryId : null
+  let source = remembered ? 'memory' : 'fallback'
+  if (!remembered) {
+    const ai = await askGroq(parsed, ctx)
+    if (ai) {
+      chosenTitle = ai.title
+      categoryId = ctx.categories.find((c) => c.name.toLowerCase() === ai.category?.toLowerCase())?.id ?? null
+      source = 'ai'
+    }
+  }
+
+  const row = blank('transactions', {
+    accountId: account.id,
+    type: parsed.type,
+    amount: parsed.amount,
+    dateTime: parsed.time,
+    categoryId,
+    title: chosenTitle || title(parsed.merchant),
+    description: `Auto · OCBC ${parsed.kind === 'card' ? 'Card' : 'PayNow'} · ${parsed.merchant}${parsed.reference ? ` · Ref ${parsed.reference}` : ''}`,
+  })
+  const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
+  if (dryRun) {
+    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), category: categoryName, account: account.name, description: row.description })
+  }
+  const { data, error } = await db.rpc('ingest_transaction', { p_key: key, p_message_id: messageId, p_row: row })
+  if (error) return send(res, 502, { error: 'write_failed' })
+  const status = (data as { status: string }).status
+  return send(res, 200, {
+    status, source, title: row.title, amount: row.amount,
+    category: categoryName,
+  })
+}

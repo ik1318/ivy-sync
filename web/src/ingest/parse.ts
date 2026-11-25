@@ -1,0 +1,78 @@
+/**
+ * Exact parsers for OCBC alert emails. Amounts, times and merchants come only from these
+ * patterns; if an email doesn't match a known format it is NOT logged (it gets flagged for review).
+ */
+
+export interface ParsedAlert {
+  kind: 'paynow_out' | 'card'
+  type: 'EXPENSE' | 'INCOME'
+  amount: number
+  currency: string
+  /** epoch ms (Singapore time) */
+  time: number
+  merchant: string
+  reference: string | null
+}
+
+const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
+
+/** Singapore is UTC+8 all year. */
+function sgt(y: number, mo: number, d: number, h: number, mi: number): number {
+  return Date.UTC(y, mo, d, h - 8, mi)
+}
+
+function money(s: string): number {
+  const n = Number(s.replace(/,/g, ''))
+  if (!Number.isFinite(n) || n <= 0 || n > 1_000_000) throw new Error('Bad amount')
+  return Math.round(n * 100) / 100
+}
+
+/** OCBC writes times like "17:20 PM SGT" (24h clock with a redundant AM/PM) or "05:20 PM SGT". */
+function clock(hh: string, mm: string, ampm?: string): [number, number] {
+  let h = Number(hh)
+  const m = Number(mm)
+  if (ampm && h <= 12) {
+    const pm = ampm.toUpperCase() === 'PM'
+    if (pm && h < 12) h += 12
+    if (!pm && h === 12) h = 0
+  }
+  if (h > 23 || m > 59) throw new Error('Bad time')
+  return [h, m]
+}
+
+const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+export function parseOcbcAlert(subject: string, body: string): ParsedAlert | null {
+  const text = body.replace(/\r/g, '')
+
+  // "PayNow transfer made": table with Date / Time / Amount rows.
+  if (/paynow transfer (has been )?made/i.test(subject) || /PayNow transfer has been made to/i.test(text)) {
+    const to = text.match(/PayNow transfer has been made to\s+([\s\S]+?)(?:\s+using their\b|\.\s*\n)/i)
+    const date = text.match(/Date\s*\|?\s*:\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i)
+    const time = text.match(/Time\s*\|?\s*:\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
+    const amt = text.match(/Amount\s*\|?\s*:\s*([A-Z]{3})\s*([\d,]+\.\d{2})/i)
+    const ref = text.match(/Reference number\s*\|?\s*:\s*([A-Za-z0-9-]+)/i)
+    if (!to || !date || !time || !amt) return null
+    const mo = MONTHS[date[2].toLowerCase()]
+    if (mo === undefined) return null
+    const [h, m] = clock(time[1], time[2], time[3])
+    return {
+      kind: 'paynow_out', type: 'EXPENSE', currency: amt[1].toUpperCase(), amount: money(amt[2]),
+      time: sgt(Number(date[3]), mo, Number(date[1]), h, m), merchant: clean(to[1]), reference: ref?.[1] ?? null,
+    }
+  }
+
+  // "Card Transaction Alert": "SGD14.36 was charged at 15:30 on 10-Feb-25 to your card (-0000) at SAMPLE STORE."
+  const card = text.match(/([A-Z]{3})\s?([\d,]+\.\d{2})\s+was charged at\s+(\d{1,2}):(\d{2})\s*(AM|PM)?\s+on\s+(\d{1,2})-([A-Za-z]{3})-(\d{2,4})\s+to your card\s*\(-?\d{3,4}\)\s+at\s+([\s\S]+?)\.\s*(?:\n|Did not|If you|$)/i)
+  if (card) {
+    const mo = MONTHS[card[7].toLowerCase()]
+    if (mo === undefined) return null
+    const year = card[8].length === 2 ? 2000 + Number(card[8]) : Number(card[8])
+    const [h, m] = clock(card[3], card[4], card[5])
+    return {
+      kind: 'card', type: 'EXPENSE', currency: card[1].toUpperCase(), amount: money(card[2]),
+      time: sgt(year, mo, Number(card[6]), h, m), merchant: clean(card[9]), reference: null,
+    }
+  }
+  return null
+}

@@ -5,6 +5,7 @@ import { store } from '../store'
 import { supabase } from '../supabase'
 import { TABLES } from '../types'
 import { Field, useAction } from '../ui'
+import { AutoEntries } from './AutoEntries'
 
 function download(name: string, text: string, type = 'application/json') {
   const a = document.createElement('a')
@@ -82,6 +83,8 @@ export function Settings() {
       </div>
 
       <ConnectedApps />
+
+      <AutoEntries />
 
       <h3>Import from an Ivy backup</h3>
       <div className="card">
