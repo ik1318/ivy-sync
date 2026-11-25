@@ -14,7 +14,8 @@
  */
 
 const IVY_URL = 'https://ivywallet.vercel.app/api/ingest'
-const QUERY = '(from:notifications@ocbc.com OR from:noreply@notify.ocbc.com) newer_than:3d -in:trash'
+const REVIEW_LABEL = 'Ivy/Needs review'
+const QUERY = '(from:notifications@ocbc.com OR from:noreply@notify.ocbc.com) newer_than:3d -in:trash -label:ivy-needs-review'
 const DONE_KEY = 'ivyProcessedIds'
 
 function processOcbcAlerts() {
@@ -37,7 +38,7 @@ function processOcbcAlerts() {
           method: 'post',
           contentType: 'application/json',
           headers: { Authorization: 'Bearer ' + key },
-          payload: JSON.stringify({ messageId: id, subject: msg.getSubject(), body: msg.getPlainBody() }),
+          payload: JSON.stringify({ messageId: id, subject: msg.getSubject(), body: msg.getPlainBody(), receivedAt: msg.getDate().getTime() }),
           muteHttpExceptions: true,
         })
         const code = res.getResponseCode()
@@ -48,9 +49,9 @@ function processOcbcAlerts() {
           else thread.addLabel(label_('Ivy/Logged'))
           seen.add(id); done.push(id)
         } else if (code === 422) {
-          // Not a format we can read safely: keep the email for you to log by hand.
-          thread.addLabel(label_('Ivy/Needs review'))
-          seen.add(id); done.push(id)
+          // Not a format we can read safely: keep the email and label it. After Ivy learns the format,
+          // run retryNeedsReview() once to try these again.
+          thread.addLabel(label_(REVIEW_LABEL))
         } else {
           // 401 wrong key, 409 no account chosen, 5xx server trouble: leave it and retry next run.
           console.warn('Ivy ingest ' + code + ': ' + res.getContentText().slice(0, 200))
@@ -71,5 +72,13 @@ function label_(name) {
 function installTrigger() {
   for (const t of ScriptApp.getProjectTriggers()) ScriptApp.deleteTrigger(t)
   ScriptApp.newTrigger('processOcbcAlerts').timeBased().everyMinutes(1).create()
+  processOcbcAlerts()
+}
+
+/** Run after Ivy Wallet is updated to understand a new email format: tries the "Needs review" emails again. */
+function retryNeedsReview() {
+  const label = GmailApp.getUserLabelByName(REVIEW_LABEL)
+  if (!label) return
+  for (const thread of label.getThreads(0, 100)) thread.removeLabel(label)
   processOcbcAlerts()
 }

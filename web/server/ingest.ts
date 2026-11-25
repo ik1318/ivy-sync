@@ -60,7 +60,7 @@ async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; categ
   lastAiError = null
   const key = process.env.GROQ_API_KEY
   if (!key) { lastAiError = 'GROQ_API_KEY is not set in this deployment'; return null }
-  const hour = new Date(p.time + 8 * 3600_000).getUTCHours()
+  const hour = new Date((p.time ?? Date.now()) + 8 * 3600_000).getUTCHours()
   const prompt = {
     task: 'Name and categorise one bank transaction the way this person does.',
     rules: [
@@ -69,10 +69,12 @@ async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; categ
       'category: exactly one name from categories, or null if none fits.',
       'Use the time of day and amount (e.g. ~$5-15 food place around 11:00-15:00 is Lunch).',
       'Follow the style of the examples.',
+      'For an incoming deposit with merchant "Deposit" (no sender known), the title must be "Deposit"; do not guess interest or salary. If a reference names the sender or purpose, use that.',
+      'For a deposit, category: null unless the reference clearly implies one.',
     ],
     categories: ctx.categories.map((c) => c.name),
     examples: ctx.examples.slice(0, 40),
-    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, hourSGT: hour, method: p.kind === 'card' ? 'card' : 'PayNow transfer' },
+    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, hourSGT: hour, method: p.kind === 'card' ? 'card' : p.kind === 'deposit' ? 'incoming deposit' : 'PayNow transfer' },
   }
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 9000)
@@ -120,16 +122,28 @@ export default async function handler(req: Req, res: ServerResponse) {
   const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
   if (!/^ivy_[0-9a-f]{64}$/.test(key)) return send(res, 401, { error: 'bad_key' })
 
-  const b = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as { messageId?: unknown; subject?: unknown; body?: unknown; dryRun?: unknown } | undefined
+  const b = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as { messageId?: unknown; subject?: unknown; body?: unknown; dryRun?: unknown; receivedAt?: unknown } | undefined
   const dryRun = b?.dryRun === true
   const messageId = typeof b?.messageId === 'string' ? b.messageId : ''
   const subject = typeof b?.subject === 'string' ? b.subject.slice(0, 500) : ''
   const body = typeof b?.body === 'string' ? b.body.slice(0, 20_000) : ''
   if (!messageId || !body) return send(res, 400, { error: 'missing_fields' })
 
+  const receivedAt = typeof b?.receivedAt === 'number' && b.receivedAt > 0 ? b.receivedAt : Date.now()
   let parsed: ParsedAlert | null
   try { parsed = parseOcbcAlert(subject, body) } catch { parsed = null }
   if (!parsed) return send(res, 422, { status: 'unrecognized' })
+
+  // Alerts that only carry a time of day (deposits): take the date from when the email arrived.
+  // If that puts the time in the future, it was sent just after midnight, so use the day before.
+  if (parsed.time == null && parsed.clock) {
+    const sg = new Date(receivedAt + 8 * 3600_000)
+    let t = Date.UTC(sg.getUTCFullYear(), sg.getUTCMonth(), sg.getUTCDate(), parsed.clock.h - 8, parsed.clock.m)
+    if (t > receivedAt + 10 * 60_000) t -= 24 * 3600_000
+    parsed = { ...parsed, time: t }
+  }
+  if (parsed.time == null) return send(res, 422, { status: 'unrecognized' })
+  const eventTime: number = parsed.time
 
   const db = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   const { data: ctxData, error: ctxErr } = await db.rpc('ingest_context', { p_key: key })
@@ -159,10 +173,10 @@ export default async function handler(req: Req, res: ServerResponse) {
     accountId: account.id,
     type: parsed.type,
     amount: parsed.amount,
-    dateTime: parsed.time,
+    dateTime: eventTime,
     categoryId,
     title: chosenTitle || title(parsed.merchant),
-    description: `Auto · OCBC ${parsed.kind === 'card' ? 'Card' : 'PayNow'} · ${parsed.merchant}${parsed.reference ? ` · Ref ${parsed.reference}` : ''}`,
+    description: `Auto · OCBC ${parsed.kind === 'card' ? 'Card' : parsed.kind === 'deposit' ? 'Deposit' : 'PayNow'} · ${parsed.merchant}${parsed.reference ? ` · Ref ${parsed.reference}` : ''}`,
   })
   const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
   if (dryRun) {

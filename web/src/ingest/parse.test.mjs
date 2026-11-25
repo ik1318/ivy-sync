@@ -32,6 +32,25 @@ const c = parseOcbcAlert('Card Transaction Alert', card)
 assert.equal(c.kind, 'card'); assert.equal(c.amount, 14.36); assert.equal(c.merchant, 'SAMPLE STORE')
 assert.equal(new Date(c.time).toISOString(), '2025-02-10T07:30:00.000Z')
 
+const dep = parseOcbcAlert('OCBC Alert: Deposit in your account', `Dear Valued Customer,
+
+A deposit was made in your account. Here are the details:
+
+Time of deposit: 5:32 AM
+Amount: SGD 1.09
+Account that money was deposited in: (-0000)
+Reference:
+
+For assistance at any time, please call us`)
+assert.equal(dep.kind, 'deposit'); assert.equal(dep.type, 'INCOME'); assert.equal(dep.amount, 1.09); assert.equal(dep.time, null)
+assert.deepEqual(dep.clock, { h: 5, m: 32 }); assert.equal(dep.merchant, 'Deposit'); assert.equal(dep.reference, null)
+const dep2 = parseOcbcAlert('OCBC Alert: Deposit in your account', `A deposit was made in your account.
+Time of deposit: 2:15 PM
+Amount: SGD 35.00
+Account that money was deposited in: (-0000)
+Reference: PAYROLL TEST`)
+assert.equal(dep2.amount, 35); assert.deepEqual(dep2.clock, { h: 14, m: 15 }); assert.equal(dep2.merchant, 'PAYROLL TEST')
+
 assert.equal(parseOcbcAlert('Your e-Statement is ready', 'Dear customer, your statement is ready.'), null)
 assert.equal(parseOcbcAlert('PayNow transfer made', 'The following PayNow transfer has been made to X. Amount : SGD abc'), null)
 console.log('parser tests passed')

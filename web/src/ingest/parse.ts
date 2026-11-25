@@ -4,12 +4,14 @@
  */
 
 export interface ParsedAlert {
-  kind: 'paynow_out' | 'card'
+  kind: 'paynow_out' | 'card' | 'deposit'
   type: 'EXPENSE' | 'INCOME'
   amount: number
   currency: string
-  /** epoch ms (Singapore time) */
-  time: number
+  /** epoch ms (Singapore time); null when the email only has a time of day (see clock) */
+  time: number | null
+  /** time of day (SGT) when the email has no date, e.g. deposit alerts */
+  clock?: { h: number; m: number }
   merchant: string
   reference: string | null
 }
@@ -44,6 +46,20 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 export function parseOcbcAlert(subject: string, body: string): ParsedAlert | null {
   const text = body.replace(/\r/g, '')
+
+  // "Deposit in your account": no date in the email, only "Time of deposit: 5:32 AM".
+  if (/deposit in your account/i.test(subject) || /A deposit was made in your account/i.test(text)) {
+    const t = text.match(/Time of deposit\s*:\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
+    const amt = text.match(/Amount\s*:\s*([A-Z]{3})\s*([\d,]+\.\d{2})/i)
+    const ref = text.match(/Reference\s*:[ \t]*([^\n]*)/i)
+    if (!t || !amt) return null
+    const [h, m] = clock(t[1], t[2], t[3])
+    const reference = clean(ref?.[1] ?? '')
+    return {
+      kind: 'deposit', type: 'INCOME', currency: amt[1].toUpperCase(), amount: money(amt[2]),
+      time: null, clock: { h, m }, merchant: reference || 'Deposit', reference: reference || null,
+    }
+  }
 
   // "PayNow transfer made": table with Date / Time / Amount rows.
   if (/paynow transfer (has been )?made/i.test(subject) || /PayNow transfer has been made to/i.test(text)) {
