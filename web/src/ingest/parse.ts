@@ -46,6 +46,9 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 export function parseOcbcAlert(subject: string, body: string): ParsedAlert | null {
   const text = body.replace(/\r/g, '')
+  // Gmail hands the script text that is hard-wrapped in the middle of sentences, so sentence-style alerts
+  // (PayNow, card) are matched on a flattened copy: all whitespace becomes single spaces.
+  const flat = text.replace(/\s+/g, ' ')
 
   // "Deposit in your account": no date in the email, only "Time of deposit: 5:32 AM".
   if (/deposit in your account/i.test(subject) || /A deposit was made in your account/i.test(text)) {
@@ -62,12 +65,12 @@ export function parseOcbcAlert(subject: string, body: string): ParsedAlert | nul
   }
 
   // "PayNow transfer made": table with Date / Time / Amount rows.
-  if (/paynow transfer (has been )?made/i.test(subject) || /PayNow transfer has been made to/i.test(text)) {
-    const to = text.match(/PayNow transfer has been made to\s+([\s\S]+?)(?:\s+using their\b|\.\s*\n)/i)
-    const date = text.match(/Date\s*\|?\s*:\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i)
-    const time = text.match(/Time\s*\|?\s*:\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
-    const amt = text.match(/Amount\s*\|?\s*:\s*([A-Z]{3})\s*([\d,]+\.\d{2})/i)
-    const ref = text.match(/Reference number\s*\|?\s*:\s*([A-Za-z0-9-]+)/i)
+  if (/paynow transfer (has been )?made/i.test(subject) || /PayNow transfer has been made to/i.test(flat)) {
+    const to = flat.match(/PayNow transfer has been made to\s+(.+?)(?:\s+using their\b|\.\s)/i)
+    const date = flat.match(/Date\s*\|?\s*:\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i)
+    const time = flat.match(/Time\s*\|?\s*:\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
+    const amt = flat.match(/Amount\s*\|?\s*:\s*([A-Z]{3})\s*([\d,]+\.\d{2})/i)
+    const ref = flat.match(/Reference number\s*\|?\s*:\s*([A-Za-z0-9-]+)/i)
     if (!to || !date || !time || !amt) return null
     const mo = MONTHS[date[2].toLowerCase()]
     if (mo === undefined) return null
@@ -79,7 +82,7 @@ export function parseOcbcAlert(subject: string, body: string): ParsedAlert | nul
   }
 
   // "Card Transaction Alert": "SGD14.36 was charged at 15:30 on 10-Feb-25 to your card (-0000) at SAMPLE STORE."
-  const card = text.match(/([A-Z]{3})\s?([\d,]+\.\d{2})\s+was charged at\s+(\d{1,2}):(\d{2})\s*(AM|PM)?\s+on\s+(\d{1,2})-([A-Za-z]{3})-(\d{2,4})\s+to your card\s*\(-?\d{3,4}\)\s+at\s+([\s\S]+?)\.\s*(?:\n|Did not|If you|$)/i)
+  const card = flat.match(/([A-Z]{3})\s?([\d,]+\.\d{2}) was charged at (\d{1,2}):(\d{2})\s*(AM|PM)? on (\d{1,2})-([A-Za-z]{3})-(\d{2,4}) to your card\s*\(-?\d{3,4}\) at (.+?)\.\s*(?:Did not|If you|Please|$)/i)
   if (card) {
     const mo = MONTHS[card[7].toLowerCase()]
     if (mo === undefined) return null

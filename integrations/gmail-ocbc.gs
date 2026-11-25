@@ -52,6 +52,7 @@ function processOcbcAlerts() {
           // Not a format we can read safely: keep the email and label it. After Ivy learns the format,
           // run retryNeedsReview() once to try these again.
           thread.addLabel(label_(REVIEW_LABEL))
+          console.warn('Ivy could not read this email (422): ' + msg.getSubject() + ' ' + res.getContentText().slice(0, 120))
         } else {
           // 401 wrong key, 409 no account chosen, 5xx server trouble: leave it and retry next run.
           console.warn('Ivy ingest ' + code + ': ' + res.getContentText().slice(0, 200))

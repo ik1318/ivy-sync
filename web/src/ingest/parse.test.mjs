@@ -51,6 +51,23 @@ Account that money was deposited in: (-0000)
 Reference: PAYROLL TEST`)
 assert.equal(dep2.amount, 35); assert.deepEqual(dep2.clock, { h: 14, m: 15 }); assert.equal(dep2.merchant, 'PAYROLL TEST')
 
+// The exact text Gmail gives the script: line breaks and trailing spaces in the middle of sentences
+const wrapped = [
+  'Dear Valued Customer ', '', 'We wish to inform you that SGD2.40 was charged at 06:23 on 26-Nov-25 to ',
+  'your card (-0000) at SAMPLE STORE S. ', '', 'Did not make this transaction? ',
+  '- Lock your card and/or report it as lost: OCBC app > More > Card Services ', '> Lock/unlock card.',
+].join('\n')
+const w = parseOcbcAlert('Card Transaction Alert', wrapped)
+assert.equal(w.amount, 2.4); assert.equal(w.merchant, 'SAMPLE STORE S')
+assert.equal(new Date(w.time).toISOString(), '2025-11-25T22:23:00.000Z')
+const wrappedPaynow = [
+  'The following PayNow transfer has been made to SAMPLE RECIPIENT PTE LTD using ',
+  'their Unique Entity Number (UEN) 000000000A.', '', '| Date | : 03 Mar 2025 |', '| Time | : 17:20 PM SGT |',
+  '| Amount | : SGD 12.34 |', '| Reference number | : 0000000000000000 |',
+].join('\n')
+const wp = parseOcbcAlert('PayNow transfer made', wrappedPaynow)
+assert.equal(wp.merchant, 'SAMPLE RECIPIENT PTE LTD'); assert.equal(wp.amount, 12.34)
+
 assert.equal(parseOcbcAlert('Your e-Statement is ready', 'Dear customer, your statement is ready.'), null)
 assert.equal(parseOcbcAlert('PayNow transfer made', 'The following PayNow transfer has been made to X. Amount : SGD abc'), null)
 console.log('parser tests passed')

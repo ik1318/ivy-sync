@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createClient } from '@supabase/supabase-js'
 import { blank } from '../src/defaults'
+import { decide, recentCorrections, type HistoryItem } from '../src/ingest/learn'
 import { parseOcbcAlert, type ParsedAlert } from '../src/ingest/parse'
 import { SUPABASE_KEY, SUPABASE_URL } from '../src/supabase'
 
@@ -23,7 +24,7 @@ interface Ctx {
   base_currency: string | null
   accounts: { id: string; name: string; currency: string | null }[]
   categories: { id: string; name: string }[]
-  memory: { merchant: string; title: string | null; categoryId: string | null }[]
+  history: HistoryItem[]
   examples: { title: string; category: string | null; amount: number; hour: number }[]
 }
 
@@ -56,7 +57,7 @@ async function pickModel(key: string, signal: AbortSignal): Promise<string | nul
   return (cachedModel = ids[0] ?? null)
 }
 
-async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; category: string | null } | null> {
+async function askGroq(p: ParsedAlert, ctx: Ctx, related: HistoryItem[], lockedCategory: string | null): Promise<{ title: string; category: string | null } | null> {
   lastAiError = null
   const key = process.env.GROQ_API_KEY
   if (!key) { lastAiError = 'GROQ_API_KEY is not set in this deployment'; return null }
@@ -69,11 +70,16 @@ async function askGroq(p: ParsedAlert, ctx: Ctx): Promise<{ title: string; categ
       'category: exactly one name from categories, or null if none fits.',
       'Use the time of day and amount (e.g. ~$5-15 food place around 11:00-15:00 is Lunch).',
       'Follow the style of the examples.',
+      'yourCorrections are times the person rejected a suggestion and chose something else: treat them as the strongest guide and do not repeat those mistakes.',
+      'If lockedCategory is present, category must be exactly that value; only choose the title.',
       'For an incoming deposit with merchant "Deposit" (no sender known), the title must be "Deposit"; do not guess interest or salary. If a reference names the sender or purpose, use that.',
       'For a deposit, category: null unless the reference clearly implies one.',
     ],
     categories: ctx.categories.map((c) => c.name),
     examples: ctx.examples.slice(0, 40),
+    yourCorrections: recentCorrections(ctx.history),
+    earlierEntriesForThisMerchant: related.slice(0, 5).map((h) => ({ title: h.title, category: h.category, hourSGT: h.hour, amount: h.amount })),
+    ...(lockedCategory ? { lockedCategory } : {}),
     transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, hourSGT: hour, method: p.kind === 'card' ? 'card' : p.kind === 'deposit' ? 'incoming deposit' : 'PayNow transfer' },
   }
   const ctrl = new AbortController()
@@ -155,17 +161,27 @@ export default async function handler(req: Req, res: ServerResponse) {
   const accCurrency = (account.currency || ctx.base_currency || 'SGD').toUpperCase()
   if (parsed.currency !== accCurrency) return send(res, 422, { status: 'currency_mismatch', currency: parsed.currency })
 
-  // Title and category: your earlier choice for this merchant, else AI, else the merchant name.
-  const remembered = ctx.memory.find((m) => m.merchant.toLowerCase() === parsed.merchant.toLowerCase())
-  let chosenTitle = remembered?.title ?? null
-  let categoryId = remembered && ctx.categories.some((c) => c.id === remembered.categoryId) ? remembered.categoryId : null
-  let source = remembered ? 'memory' : 'fallback'
-  if (!remembered) {
-    const ai = await askGroq(parsed, ctx)
+  // Title and category: reuse what you settled for this merchant (a correction, or the same filing twice),
+  // otherwise let the AI decide with your corrections as guidance, otherwise use the merchant name.
+  const hour = new Date(eventTime + 8 * 3600_000).getUTCHours()
+  const decision = decide(ctx.history, parsed.merchant, hour)
+  const validCategory = (id: string | null | undefined) => (id && ctx.categories.some((c) => c.id === id) ? id : null)
+  let chosenTitle: string | null = null
+  let categoryId: string | null = null
+  let source = 'fallback'
+  if (decision.mode === 'memory' && validCategory(decision.categoryId)) {
+    chosenTitle = decision.title ?? null
+    categoryId = validCategory(decision.categoryId)
+    source = 'memory'
+  } else {
+    const lockedName = decision.mode === 'locked' ? ctx.categories.find((c) => c.id === decision.categoryId)?.name ?? null : null
+    const ai = await askGroq(parsed, ctx, decision.related, lockedName)
     if (ai) {
       chosenTitle = ai.title
-      categoryId = ctx.categories.find((c) => c.name.toLowerCase() === ai.category?.toLowerCase())?.id ?? null
-      source = 'ai'
+      categoryId = lockedName ? validCategory(decision.categoryId) : ctx.categories.find((c) => c.name.toLowerCase() === ai.category?.toLowerCase())?.id ?? null
+      source = lockedName ? 'ai+locked' : 'ai'
+    } else if (decision.mode === 'locked') {
+      categoryId = validCategory(decision.categoryId)
     }
   }
 
@@ -180,9 +196,13 @@ export default async function handler(req: Req, res: ServerResponse) {
   })
   const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
   if (dryRun) {
-    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), aiError: source === 'ai' || source === 'memory' ? null : lastAiError, model: source === 'ai' ? lastModel : undefined, category: categoryName, account: account.name, description: row.description })
+    return send(res, 200, { status: 'dry_run', source, title: row.title, amount: row.amount, time: new Date(row.dateTime!).toISOString(), aiError: source.startsWith('ai') || source === 'memory' ? null : lastAiError, model: source.startsWith('ai') ? lastModel : undefined, decision: decision.mode, category: categoryName, account: account.name, description: row.description })
   }
-  const { data, error } = await db.rpc('ingest_transaction', { p_key: key, p_message_id: messageId, p_row: row })
+  const { data, error } = await db.rpc('ingest_transaction', {
+    p_key: key, p_message_id: messageId, p_row: row,
+    // what we chose, so a later edit in the app counts as a correction
+    p_meta: { merchant: parsed.merchant, suggested_title: row.title, suggested_category_id: categoryId },
+  })
   if (error) return send(res, 502, { error: 'write_failed' })
   const status = (data as { status: string }).status
   return send(res, 200, {
