@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { accountCurrency, convert, money, monthRange, splitIds } from '../calc'
+import { accountCurrency, convert, currentPeriodMonth, money, monthRange, splitIds } from '../calc'
+import { usePrefs } from '../prefs'
 import { useData } from '../data'
 import { blank } from '../defaults'
 import { store } from '../store'
@@ -69,8 +70,9 @@ function BudgetModal({ b, onClose }: { b?: Budget; onClose: () => void }) {
 export function Budgets() {
   const d = useData()
   const [editing, setEditing] = useState<Budget | 'new' | null>(null)
-  const now = new Date()
-  const range = monthRange(now.getFullYear(), now.getMonth())
+  usePrefs()
+  const cur = currentPeriodMonth()
+  const range = monthRange(cur.y, cur.m)
 
   const spentOf = (b: Budget) => {
     const cats = splitIds(b.categoryIdsSerialized)

@@ -31,3 +31,5 @@ ivy-transactions.csv
 .vscode/
 .DS_Store
 Thumbs.db
+
+cleanup-*

@@ -1,6 +1,8 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
 import { blank, parseBackupFile, planImport, type ImportPlan } from '../defaults'
+import { usePeriod } from '../compose'
 import { useData } from '../data'
+import { setPref, usePrefs, type Prefs } from '../prefs'
 import { store } from '../store'
 import { supabase } from '../supabase'
 import { TABLES } from '../types'
@@ -24,6 +26,8 @@ export function Settings() {
   const [plan, setPlan] = useState<ImportPlan | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const a = useAction()
+  const prefs = usePrefs()
+  const { reset } = usePeriod()
 
   const saveBasics = () => a.run(async () => {
     await store.save('settings', blank('settings', {
@@ -82,6 +86,31 @@ export function Settings() {
         <div style={{ marginTop: 14 }}><button className="btn" disabled={a.busy} onClick={saveBasics}>Save</button></div>
       </div>
 
+      <h3>App settings</h3>
+      <div className="card prefs">
+        <Switch k="hideBalance" title="Hide balance" desc="Hide the balance on the Home screen" />
+        <Switch k="hideIncome" title="Hide income" desc="Hide the income amount on the Home screen" />
+        <Switch k="transfersAsIncomeExpense" title="Transfers as income/expense" desc="Count transfers as income and expense in the period totals" />
+        <div className="pref-row">
+          <div className="grow"><b>Start date of month</b><div className="muted small">Day your monthly period begins</div></div>
+          <select value={prefs.startDay} onChange={(e) => { setPref('startDay', Number(e.target.value)); reset() }}>
+            {Array.from({ length: 31 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <h3>Advanced features</h3>
+      <div className="card prefs">
+        <Switch k="sortCategoriesAz" title="Sort categories list" desc="Show categories A-Z when adding a transaction" />
+        <Switch k="compactAccounts" title="Compact account cards" desc="Denser Accounts page" />
+        <Switch k="compactCategories" title="Compact category cards" desc="Simplified Categories page" />
+        <Switch k="titleSuggestions" title="Show previous title suggestions" desc="Suggest past titles when creating an entry" />
+        <Switch k="categorySearch" title="Search within categories" desc="Show a search box on the Categories page" />
+        <Switch k="hideTotalBalance" title="Hide account total balance" desc="Hide the total on the Accounts page" />
+        <Switch k="accountColors" title="Colorful account labels" desc="Show account colors in transactions" />
+        <div className="muted small" style={{ marginTop: 8 }}>These are saved in this browser, like the phone keeps them on the phone.</div>
+      </div>
+
       <ConnectedApps />
 
       <AutoEntries />
@@ -110,6 +139,18 @@ export function Settings() {
       <h3>Account</h3>
       <button className="btn danger" onClick={() => supabase.auth.signOut()}>Sign out</button>
     </div>
+  )
+}
+
+type BoolPref = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs]
+
+function Switch({ k, title, desc }: { k: BoolPref; title: string; desc: string }) {
+  const prefs = usePrefs()
+  return (
+    <label className="pref-row">
+      <div className="grow"><b>{title}</b><div className="muted small">{desc}</div></div>
+      <input type="checkbox" className="switch" checked={prefs[k]} onChange={(e) => setPref(k, e.target.checked)} />
+    </label>
   )
 }
 

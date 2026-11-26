@@ -5,6 +5,7 @@ import { IncomeExpense, PeriodNav, SearchButton, TxHistory } from '../components
 import { openComposer, usePeriod } from '../compose'
 import { useData } from '../data'
 import { blank } from '../defaults'
+import { usePrefs } from '../prefs'
 import { store } from '../store'
 import { ColorPicker, Field, Modal, useAction } from '../ui'
 import type { Category } from '../types'
@@ -47,10 +48,13 @@ function CategoryModal({ cat, onClose, onDeleted }: { cat?: Category; onClose: (
 export function Categories() {
   const d = useData()
   const { range } = usePeriod()
+  const prefs = usePrefs()
   const [adding, setAdding] = useState(false)
-  const rows = useMemo(() => d.categories.map((c) => ({
-    c, s: periodStats(d.transactions, range, d.accountMap, d.ctx, (t) => t.categoryId === c.id),
-  })).sort((a, b) => b.s.expense - a.s.expense), [d.categories, d.transactions, range.from, range.to])
+  const [q, setQ] = useState('')
+  const rows = useMemo(() => d.categories
+    .filter((c) => !q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .map((c) => ({ c, s: periodStats(d.transactions, range, d.accountMap, d.ctx, (t) => t.categoryId === c.id) }))
+    .sort((a, b) => b.s.expense - a.s.expense), [d.categories, d.transactions, range.from, range.to, q])
   const max = Math.max(1, ...rows.map((r) => r.s.expense))
   return (
     <div className="page">
@@ -58,13 +62,14 @@ export function Categories() {
         <h2>Categories</h2>
         <div className="row"><PeriodNav /><SearchButton /><button className="btn" onClick={() => setAdding(true)}>+ Category</button></div>
       </div>
-      <div className="list">
+      {prefs.categorySearch && <input className="search-in" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search categories" style={{ marginTop: 14 }} />}
+      <div className={'list' + (prefs.compactCategories ? ' compact' : '')}>
         {rows.map(({ c, s }) => (
           <Link to={`/categories/${c.id}`} className="item" key={c.id}>
             <div className="badge" style={{ background: argb(c.color) }}>{c.name[0]?.toUpperCase()}</div>
             <div className="grow">
               <div className="title">{c.name}</div>
-              <div className="bar thin" style={{ marginTop: 6 }}><div style={{ width: `${(s.expense / max) * 100}%`, background: argb(c.color) }} /></div>
+              {!prefs.compactCategories && <div className="bar thin" style={{ marginTop: 6 }}><div style={{ width: `${(s.expense / max) * 100}%`, background: argb(c.color) }} /></div>}
             </div>
             <div className="amt">
               {s.expense > 0 ? <span className="neg">−{money(s.expense)}</span> : s.income > 0 ? <span className="pos">+{money(s.income)}</span> : <span className="muted">0.00</span>}

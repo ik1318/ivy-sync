@@ -1,3 +1,4 @@
+import { getPrefs } from './prefs'
 import type { Account, ExchangeRate, Transaction } from './types'
 
 /** Ivy stores colors as signed 32-bit ARGB ints. */
@@ -64,11 +65,26 @@ export interface Range {
   label: string
 }
 
-export function monthRange(year: number, month: number): Range {
-  const from = new Date(year, month, 1).getTime()
-  const to = new Date(year, month + 1, 1).getTime()
-  const label = new Date(year, month, 1).toLocaleString(undefined, { month: 'long', year: 'numeric' })
-  return { from, to, label }
+/** First moment of a period: the start day of that month (clamped for short months). */
+function periodStart(year: number, month: number, startDay: number): Date {
+  const last = new Date(year, month + 1, 0).getDate()
+  return new Date(year, month, Math.min(startDay, last))
+}
+
+/** The period "month" of the given year/month; with a start day other than 1 it runs e.g. 15 Nov to 14 Dec. */
+export function monthRange(year: number, month: number, startDay = getPrefs().startDay): Range {
+  const a = periodStart(year, month, startDay)
+  const b = periodStart(year, month + 1, startDay)
+  const label = startDay === 1
+    ? a.toLocaleString(undefined, { month: 'long', year: 'numeric' })
+    : `${a.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – ${new Date(b.getTime() - 1).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+  return { from: a.getTime(), to: b.getTime(), label }
+}
+
+/** The year/month whose period contains today (before the start day you are still in last month's period). */
+export function currentPeriodMonth(now = new Date(), startDay = getPrefs().startDay): { y: number; m: number } {
+  const d = new Date(now.getFullYear(), now.getMonth() + (now.getDate() < Math.min(startDay, new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()) ? -1 : 0), 1)
+  return { y: d.getFullYear(), m: d.getMonth() }
 }
 
 export const ALL_TIME: Range = { from: -Infinity, to: Infinity, label: 'All time' }
@@ -91,8 +107,19 @@ export function periodStats(
   filter?: (t: Transaction) => boolean,
 ): Stats {
   const s: Stats = { income: 0, expense: 0, missingRates: new Set() }
+  const transfers = getPrefs().transfersAsIncomeExpense
   for (const t of txs) {
-    if (!inRange(t, range) || t.type === 'TRANSFER') continue
+    if (!inRange(t, range)) continue
+    if (t.type === 'TRANSFER') {
+      // "Transfers as income/expense": the sending side counts as an expense, the receiving side as income.
+      if (!transfers || (filter && !filter(t))) continue
+      const out = convert(t.amount, accountCurrency(accounts.get(t.accountId), ctx), ctx.base, ctx)
+      const toAcc = t.toAccountId ? accounts.get(t.toAccountId) : undefined
+      const inn = convert(t.toAmount ?? t.amount, accountCurrency(toAcc, ctx), ctx.base, ctx)
+      if (out != null) s.expense += out
+      if (inn != null) s.income += inn
+      continue
+    }
     if (filter && !filter(t)) continue
     const cur = accountCurrency(accounts.get(t.accountId), ctx)
     const v = convert(t.amount, cur, ctx.base, ctx)

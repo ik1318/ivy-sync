@@ -5,6 +5,7 @@ import { IncomeExpense, PeriodNav, SearchButton, TxHistory } from '../components
 import { openComposer, usePeriod } from '../compose'
 import { useData } from '../data'
 import { blank } from '../defaults'
+import { usePrefs } from '../prefs'
 import { store } from '../store'
 import { ColorPicker, Field, Modal, useAction } from '../ui'
 import type { Account } from '../types'
@@ -57,6 +58,7 @@ export function AccountModal({ acc, onClose, onDeleted }: { acc?: Account; onClo
 export function Accounts() {
   const d = useData()
   const { range } = usePeriod()
+  const prefs = usePrefs()
   const [adding, setAdding] = useState(false)
   const total = d.accounts.reduce((s, a) => {
     if (!a.includeInBalance) return s
@@ -68,11 +70,11 @@ export function Accounts() {
       <div className="row between wrap">
         <div>
           <h2>Accounts</h2>
-          <div className="muted">Total {money(total)} {d.ctx.base}</div>
+          {!prefs.hideTotalBalance && <div className="muted">Total {money(total)} {d.ctx.base}</div>}
         </div>
         <div className="row"><PeriodNav /><SearchButton /><button className="btn" onClick={() => setAdding(true)}>+ Account</button></div>
       </div>
-      <div className="acc-grid">
+      <div className={'acc-grid' + (prefs.compactAccounts ? ' compact' : '')}>
         {d.accounts.map((a) => {
           const s = periodStats(d.transactions, range, d.accountMap, d.ctx, (t) => t.accountId === a.id)
           const cur = accountCurrency(a, d.ctx)

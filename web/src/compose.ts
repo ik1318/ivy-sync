@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { ALL_TIME, monthRange, type Range } from './calc'
+import { ALL_TIME, currentPeriodMonth, monthRange, type Range } from './calc'
+import { usePrefs } from './prefs'
 import type { Transaction, TxType } from './types'
 
 /** Tiny global state shared by every screen (like the phone's app-wide period and "+" button). */
@@ -41,11 +42,11 @@ export const useComposer = composer.use
 // ---- selected period (month or all time), shared like on the phone ----
 
 interface Period { y: number; m: number; all: boolean }
-const now = new Date()
-const period = createState<Period>({ y: now.getFullYear(), m: now.getMonth(), all: false })
+const period = createState<Period>({ ...currentPeriodMonth(), all: false })
 
 export function usePeriod(): { range: Range; shift: (n: number) => void; toggleAll: () => void; all: boolean; reset: () => void } {
   const p = period.use()
+  usePrefs() // re-render when the month start day changes
   const range = p.all ? ALL_TIME : monthRange(p.y, p.m)
   return {
     range,
@@ -55,9 +56,6 @@ export function usePeriod(): { range: Range; shift: (n: number) => void; toggleA
       period.set({ y: d.getFullYear(), m: d.getMonth(), all: false })
     },
     toggleAll: () => period.set({ ...p, all: !p.all }),
-    reset: () => {
-      const d = new Date()
-      period.set({ y: d.getFullYear(), m: d.getMonth(), all: false })
-    },
+    reset: () => period.set({ ...currentPeriodMonth(), all: false }),
   }
 }

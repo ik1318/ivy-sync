@@ -4,6 +4,7 @@ import { accountCurrency, argb, convert, money } from './calc'
 import { openComposer, usePeriod } from './compose'
 import { useData } from './data'
 import { pay, skip } from './planned'
+import { HIDDEN, usePrefs } from './prefs'
 import { useAction } from './ui'
 import type { Transaction } from './types'
 
@@ -22,9 +23,10 @@ export function PeriodNav() {
 }
 
 export function IncomeExpense({ income, expense, currency }: { income: number; expense: number; currency: string }) {
+  const { hideIncome } = usePrefs()
   return (
     <div className="ie">
-      <div className="stat inc"><div className="k">Income</div><div className="v">+{money(income)} <small>{currency}</small></div></div>
+      <div className="stat inc"><div className="k">Income</div><div className="v">{hideIncome ? HIDDEN : <>+{money(income)}</>} <small>{currency}</small></div></div>
       <div className="stat exp"><div className="k">Expenses</div><div className="v">−{money(expense)} <small>{currency}</small></div></div>
     </div>
   )
@@ -46,6 +48,7 @@ function dayLabel(ms: number): string {
 export function TxRow({ t, planned }: { t: Transaction; planned?: boolean }) {
   const d = useData()
   const a = useAction()
+  const { accountColors } = usePrefs()
   const acc = d.accountMap.get(t.accountId)
   const cat = t.categoryId ? d.categoryMap.get(t.categoryId) : undefined
   const name = t.title || cat?.name || (t.type === 'TRANSFER' ? 'Transfer' : 'Untitled')
@@ -58,7 +61,7 @@ export function TxRow({ t, planned }: { t: Transaction; planned?: boolean }) {
       <div className="grow">
         <div className="title">{name}</div>
         <div className="sub">
-          {cat && t.title ? `${cat.name} · ` : ''}{acc?.name}
+          {cat && t.title ? `${cat.name} · ` : ''}{accountColors && acc ? <span style={{ color: argb(acc.color), fontWeight: 600 }}>{acc.name}</span> : acc?.name}
           {t.type === 'TRANSFER' && t.toAccountId ? ` → ${d.accountMap.get(t.toAccountId)?.name}` : ''}
           {planned && when ? ` · due ${new Date(when).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}
         </div>

@@ -3,12 +3,14 @@ import { accountBalance, accountCurrency, convert, inRange, money, periodStats }
 import { DueSection, IncomeExpense, PeriodNav, SearchButton, TxHistory } from '../components'
 import { usePeriod } from '../compose'
 import { useData } from '../data'
+import { HIDDEN, usePrefs } from '../prefs'
 import { isOverdue, isUpcoming } from '../planned'
 
 /** Mirrors the phone's Home tab: greeting, balance, period, income/expense, upcoming, overdue, history. */
 export function Home() {
   const d = useData()
   const { range } = usePeriod()
+  const prefs = usePrefs()
 
   const balance = useMemo(() => {
     let sum = 0
@@ -23,7 +25,7 @@ export function Home() {
     return { sum, missing }
   }, [d.accounts, d.transactions, d.ctx])
 
-  const stats = useMemo(() => periodStats(d.transactions, range, d.accountMap, d.ctx), [d.transactions, range.from, range.to, d.ctx])
+  const stats = useMemo(() => periodStats(d.transactions, range, d.accountMap, d.ctx), [d.transactions, range.from, range.to, d.ctx, prefs.transfersAsIncomeExpense])
   const byDue = (a: { dueDate: number | null }, b: { dueDate: number | null }) => (a.dueDate ?? 0) - (b.dueDate ?? 0)
   const upcoming = d.transactions.filter((t) => isUpcoming(t, range.from, range.to)).sort(byDue)
   const overdue = d.transactions.filter((t) => isOverdue(t, range.to)).sort(byDue)
@@ -43,7 +45,7 @@ export function Home() {
 
       <div className="hero">
         <div className="label">Balance</div>
-        <div className="amount">{money(balance.sum)}<small>{d.ctx.base}</small></div>
+        <div className="amount">{prefs.hideBalance ? HIDDEN : money(balance.sum)}<small>{d.ctx.base}</small></div>
       </div>
 
       <IncomeExpense income={stats.income} expense={stats.expense} currency={d.ctx.base} />

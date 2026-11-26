@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePrefs } from './prefs'
 import { accountCurrency, argb } from './calc'
 import { closeComposer, type ComposeRequest } from './compose'
 import { useData } from './data'
@@ -18,6 +19,15 @@ const lastAccount = (ids: string[]) => {
 export function TxModal({ req }: { req: ComposeRequest }) {
   const d = useData()
   const tx = req.tx
+  const prefs = usePrefs()
+  const pastTitles = useMemo(() => {
+    const seen = new Set<string>()
+    for (const t of [...d.transactions].sort((a, b) => (b.dateTime ?? 0) - (a.dateTime ?? 0))) {
+      if (t.title) seen.add(t.title)
+      if (seen.size >= 200) break
+    }
+    return [...seen]
+  }, [d.transactions])
   const [type, setType] = useState<TxType>(tx?.type ?? req.type ?? 'EXPENSE')
   const [accountId, setAccountId] = useState(tx?.accountId ?? req.accountId ?? lastAccount(d.accounts.map((a) => a.id)))
   const [toAccountId, setToAccountId] = useState(tx?.toAccountId ?? '')
@@ -114,7 +124,7 @@ export function TxModal({ req }: { req: ComposeRequest }) {
         <>
           <label>Category</label>
           <div className="chips">
-            {d.categories.map((c) => (
+            {(prefs.sortCategoriesAz ? [...d.categories].sort((a, b) => a.name.localeCompare(b.name)) : d.categories).map((c) => (
               <button key={c.id} className={'chip ' + (c.id === categoryId ? 'on' : '')} onClick={() => setCategoryId(c.id === categoryId ? '' : c.id)}
                 style={c.id === categoryId ? { background: argb(c.color), borderColor: argb(c.color) } : undefined}>
                 <i style={{ background: argb(c.color) }} />{c.name}
@@ -125,7 +135,9 @@ export function TxModal({ req }: { req: ComposeRequest }) {
       )}
 
       <label>Title</label>
-      <input value={title} placeholder="What was it for?" onChange={(e) => setTitle(e.target.value)} onKeyDown={enter} />
+      <input value={title} placeholder="What was it for?" onChange={(e) => setTitle(e.target.value)} onKeyDown={enter}
+        list={prefs.titleSuggestions ? 'title-suggestions' : undefined} />
+      {prefs.titleSuggestions && <datalist id="title-suggestions">{pastTitles.map((x) => <option key={x} value={x} />)}</datalist>}
 
       <div className="row" style={{ gap: 10, marginTop: 2 }}>
         <div style={{ flex: 1 }}>

@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { ALL_TIME, accountCurrency, argb, convert, inRange, money, monthRange } from '../calc'
+import { ALL_TIME, accountCurrency, argb, convert, currentPeriodMonth, inRange, money, monthRange } from '../calc'
 import { useData } from '../data'
+import { usePrefs } from '../prefs'
 import type { TxType } from '../types'
 
 export function Reports() {
   const d = useData()
-  const now = new Date()
-  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() })
+  const { startDay } = usePrefs()
+  const cur = currentPeriodMonth()
+  const [ym, setYm] = useState(cur)
   const [all, setAll] = useState(false)
   const [type, setType] = useState<TxType>('EXPENSE')
   const range = all ? ALL_TIME : monthRange(ym.y, ym.m)
@@ -34,7 +36,7 @@ export function Reports() {
   const monthly = useMemo(() => {
     const out: { label: string; Income: number; Expense: number }[] = []
     for (let i = 11; i >= 0; i--) {
-      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const dt = new Date(cur.y, cur.m - i, 1)
       const r = monthRange(dt.getFullYear(), dt.getMonth())
       let inc = 0, exp = 0
       for (const t of d.transactions) {
@@ -46,7 +48,7 @@ export function Reports() {
       out.push({ label: dt.toLocaleString(undefined, { month: 'short', year: '2-digit' }), Income: Math.round(inc), Expense: Math.round(exp) })
     }
     return out
-  }, [d.transactions])
+  }, [d.transactions, startDay])
 
   const total = byCategory.reduce((s, x) => s + x.value, 0)
   const shift = (n: number) => {
