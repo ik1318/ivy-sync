@@ -96,6 +96,7 @@ class RootActivity : AppCompatActivity(), RootScreen {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        SyncService.start(this) // live sync keeps running after the app is closed (does nothing until you sign in)
         setupApp()
         setContent {
             val viewModel: RootViewModel = viewModel()

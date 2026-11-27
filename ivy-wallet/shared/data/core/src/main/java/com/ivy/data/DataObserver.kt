@@ -20,6 +20,17 @@ class DataObserver @Inject constructor() {
     suspend fun post(event: DataWriteEvent) {
         _writeEvents.emit(event)
     }
+
+    private val invalidators = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /** In-memory caches register here so they can be dropped when data is changed behind their back (sync). */
+    fun registerInvalidator(invalidate: () -> Unit) {
+        invalidators.add(invalidate)
+    }
+
+    fun invalidateCaches() {
+        invalidators.forEach { it() }
+    }
 }
 
 sealed interface DataWriteEvent {

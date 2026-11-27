@@ -31,10 +31,20 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
     private val getDataWriteDeleteEvent: (DeleteOperation<TID>) -> DataWriteEvent,
 ) {
 
-    private val _memo = mutableMapOf<TID, T>()
+    private val _memo = java.util.concurrent.ConcurrentHashMap<TID, T>()
     val items: Map<TID, T> = _memo
+
+    @Volatile
     var findAllMemoized = false
         private set
+
+    init {
+        // Sync writes straight to the database, so cached lists must be thrown away when it changes.
+        dataObserver.registerInvalidator {
+            _memo.clear()
+            findAllMemoized = false
+        }
+    }
 
     suspend fun findAll(
         findAllOperation: suspend () -> List<T>,

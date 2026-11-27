@@ -36,6 +36,7 @@ class IvyAndroidApp : Application(), Configuration.Provider {
         // Notify when the server logs an entry from a bank email (amount, title, category).
         val notifier = AutoEntryNotifier(this)
         syncEngine.onAutoEntries = { notifier.show(it) }
+        syncEngine.onSignedInHook = { SyncService.start(this) }
         SyncWorker.schedule(this) // also catches changes while the app is closed (about every 15 min)
         syncEngine.start() // no-op until the user signs in under Settings > Cloud sync
     }

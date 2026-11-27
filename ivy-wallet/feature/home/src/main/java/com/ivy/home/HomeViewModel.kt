@@ -61,6 +61,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import javax.inject.Inject
@@ -92,7 +93,8 @@ class HomeViewModel @Inject constructor(
     private val transactionMapper: TransactionMapper,
     private val timeProvider: TimeProvider,
     private val timeConverter: TimeConverter,
-    private val features: Features
+    private val features: Features,
+    private val dataObserver: com.ivy.data.DataObserver,
 ) : ComposeViewModel<HomeState, HomeEvent>() {
     private var currentTheme by mutableStateOf(Theme.AUTO)
     private var name by mutableStateOf("")
@@ -137,6 +139,13 @@ class HomeViewModel @Inject constructor(
     override fun uiState(): HomeState {
         LaunchedEffect(Unit) {
             start()
+        }
+        // Entries added elsewhere (sync, web, email auto-entries) show up without reopening the app.
+        LaunchedEffect(Unit) {
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            dataObserver.writeEvents
+                .debounce(400)
+                .collect { reload() }
         }
 
         return HomeState(

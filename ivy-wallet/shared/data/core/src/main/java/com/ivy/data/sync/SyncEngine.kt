@@ -116,9 +116,14 @@ class SyncEngine @Inject constructor(
         onSignedIn()
     }
 
+    /** Called after a successful sign-in (the app uses it to start the always-on live sync service). */
+    @Volatile
+    var onSignedInHook: (() -> Unit)? = null
+
     private fun onSignedIn() {
         _status.update { it.copy(email = client.currentSession()?.email, error = null) }
         start()
+        runCatching { onSignedInHook?.invoke() }
     }
 
     fun signOut() {
@@ -273,6 +278,7 @@ class SyncEngine @Inject constructor(
 
         if (appliedAny) {
             room.invalidationTracker.refreshVersionsAsync()
+            dataObserver.invalidateCaches() // cached accounts/categories/tags would otherwise stay stale
             dataObserver.post(DataWriteEvent.AllDataChange)
         }
         if (newAuto.isNotEmpty()) runCatching { onAutoEntries?.invoke(newAuto) }

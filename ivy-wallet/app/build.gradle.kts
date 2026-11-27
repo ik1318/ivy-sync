@@ -70,7 +70,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
 
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "Ivy Wallet Debug")
+            resValue("string", "app_name", "Wallet")
         }
 
         create("demo") {
@@ -89,7 +89,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
 
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "Ivy Wallet")
+            // Same package and signature as the debug build, so it installs over it and keeps your data.
+            resValue("string", "app_name", "Wallet")
         }
     }
 

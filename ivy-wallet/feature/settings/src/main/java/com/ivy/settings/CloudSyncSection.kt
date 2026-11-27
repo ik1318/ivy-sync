@@ -144,6 +144,21 @@ internal fun CloudSyncSection() {
                 Spacer(Modifier.height(8.dp))
                 Action("Allow notifications for new entries", Modifier.fillMaxWidth(), enabled = true) { askForNotifications() }
             }
+            val power = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            val unrestricted = power.isIgnoringBatteryOptimizations(context.packageName)
+            if (!unrestricted) {
+                Spacer(Modifier.height(8.dp))
+                Action("Allow background activity (instant entries)", Modifier.fillMaxWidth(), enabled = true) {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }
+                }
+            }
         }
         message?.let {
             Spacer(Modifier.height(8.dp))
