@@ -37,6 +37,13 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 const title = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40)
 
+/** "2026-11-26 13:05 (Thursday)" in Singapore time. */
+function sgtStamp(ms: number): string {
+  const d = new Date(ms + 8 * 3600_000)
+  const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]
+  return `${d.toISOString().slice(0, 16).replace('T', ' ')} (${day})`
+}
+
 let lastAiError: string | null = null
 let lastModel: string | null = null
 let cachedModel: string | null = null
@@ -61,7 +68,6 @@ async function askGroq(p: ParsedAlert, ctx: Ctx, related: HistoryItem[], lockedC
   lastAiError = null
   const key = process.env.GROQ_API_KEY
   if (!key) { lastAiError = 'GROQ_API_KEY is not set in this deployment'; return null }
-  const hour = new Date((p.time ?? Date.now()) + 8 * 3600_000).getUTCHours()
   const prompt = {
     task: 'Name and categorise one bank transaction the way this person does.',
     rules: [
@@ -72,15 +78,16 @@ async function askGroq(p: ParsedAlert, ctx: Ctx, related: HistoryItem[], lockedC
       'Follow the style of the examples.',
       'yourCorrections are times the person rejected a suggestion and chose something else: treat them as the strongest guide and do not repeat those mistakes.',
       'If lockedCategory is present, category must be exactly that value; only choose the title.',
-      'For an incoming deposit with merchant "Deposit" (no sender known), the title must be "Deposit"; do not guess interest or salary. If a reference names the sender or purpose, use that.',
-      'For a deposit, category: null unless the reference clearly implies one.',
+      'For an incoming deposit with merchant "Deposit" (no sender known), the title must be "Deposit"; do not guess interest or salary.',
+      'For a deposit, category: null unless the merchant text clearly implies one.',
     ],
     categories: ctx.categories.map((c) => c.name),
     examples: ctx.examples.slice(0, 40),
     yourCorrections: recentCorrections(ctx.history),
     earlierEntriesForThisMerchant: related.slice(0, 5).map((h) => ({ title: h.title, category: h.category, hourSGT: h.hour, amount: h.amount })),
     ...(lockedCategory ? { lockedCategory } : {}),
-    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, hourSGT: hour, method: p.kind === 'card' ? 'card' : p.kind === 'deposit' ? 'incoming deposit' : 'PayNow transfer' },
+    // Only these four facts about the transaction are sent: merchant, amount, date and time (Singapore time).
+    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, dateTimeSGT: sgtStamp(p.time ?? Date.now()), method: p.kind === 'card' ? 'card' : p.kind === 'deposit' ? 'incoming deposit' : 'PayNow transfer' },
   }
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 9000)
@@ -192,7 +199,7 @@ export default async function handler(req: Req, res: ServerResponse) {
     dateTime: eventTime,
     categoryId,
     title: chosenTitle || title(parsed.merchant),
-    description: `Auto · OCBC ${parsed.kind === 'card' ? 'Card' : parsed.kind === 'deposit' ? 'Deposit' : 'PayNow'} · ${parsed.merchant}${parsed.reference ? ` · Ref ${parsed.reference}` : ''}`,
+    description: `Auto · ${parsed.kind === 'card' ? 'Card' : parsed.kind === 'deposit' ? 'Deposit' : 'PayNow'} · ${parsed.merchant}`,
   })
   const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
   if (dryRun) {

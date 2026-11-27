@@ -16,7 +16,7 @@ The following PayNow transfer has been made to SAMPLE RECIPIENT PTE LTD using th
 If you have any questions, please call our Personal Banking hotline.`
 const p = parseOcbcAlert('PayNow transfer made', paynow)
 assert.equal(p.kind, 'paynow_out'); assert.equal(p.amount, 12.34); assert.equal(p.currency, 'SGD')
-assert.equal(p.merchant, 'SAMPLE RECIPIENT PTE LTD'); assert.equal(p.reference, '0000000000000000')
+assert.equal(p.merchant, 'SAMPLE RECIPIENT PTE LTD'); assert.equal('reference' in p, false)
 assert.equal(new Date(p.time).toISOString(), '2026-02-06T09:20:00.000Z') // 17:20 SGT
 
 const mobile = paynow.replace('SAMPLE RECIPIENT PTE LTD using their Unique Entity Number (UEN) 000000000A.', 'JOHN TAN using their mobile number ending 1234.').replace('17:20 PM', '09:05 AM').replace('12.34', '7.25')
@@ -43,7 +43,7 @@ Reference:
 
 For assistance at any time, please call us`)
 assert.equal(dep.kind, 'deposit'); assert.equal(dep.type, 'INCOME'); assert.equal(dep.amount, 1.09); assert.equal(dep.time, null)
-assert.deepEqual(dep.clock, { h: 5, m: 32 }); assert.equal(dep.merchant, 'Deposit'); assert.equal(dep.reference, null)
+assert.deepEqual(dep.clock, { h: 5, m: 32 }); assert.equal(dep.merchant, 'Deposit')
 const dep2 = parseOcbcAlert('OCBC Alert: Deposit in your account', `A deposit was made in your account.
 Time of deposit: 2:15 PM
 Amount: SGD 35.00
@@ -71,3 +71,8 @@ assert.equal(wp.merchant, 'SAMPLE RECIPIENT PTE LTD'); assert.equal(wp.amount, 1
 assert.equal(parseOcbcAlert('Your e-Statement is ready', 'Dear customer, your statement is ready.'), null)
 assert.equal(parseOcbcAlert('PayNow transfer made', 'The following PayNow transfer has been made to X. Amount : SGD abc'), null)
 console.log('parser tests passed')
+
+// a deposit's reference that is just an id number is never used as the merchant
+const dep3 = parseOcbcAlert('OCBC Alert: Deposit in your account', 'A deposit was made in your account.\nTime of deposit: 2:15 PM\nAmount: SGD 6.00\nReference: 0000000000000000')
+assert.equal(dep3.merchant, 'Deposit')
+console.log('deposit id test passed')
