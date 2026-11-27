@@ -67,7 +67,7 @@ export function parseOcbcAlert(subject: string, body: string): ParsedAlert | nul
 
   // "PayNow transfer made": table with Date / Time / Amount rows.
   if (/paynow transfer (has been )?made/i.test(subject) || /PayNow transfer has been made to/i.test(flat)) {
-    const to = flat.match(/PayNow transfer has been made to\s+(.+?)(?:\s+using their\b|\.\s)/i)
+    const to = flat.match(/PayNow transfer has been made to\s+(.+?)(?:\s+using (?:their|his\/her|his|her)\b|\.\s)/i)
     const date = flat.match(/Date\s*\|?\s*:\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i)
     const time = flat.match(/Time\s*\|?\s*:\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
     const amt = flat.match(/Amount\s*\|?\s*:\s*([A-Z]{3})\s*([\d,]+\.\d{2})/i)

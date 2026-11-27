@@ -76,3 +76,11 @@ console.log('parser tests passed')
 const dep3 = parseOcbcAlert('OCBC Alert: Deposit in your account', 'A deposit was made in your account.\nTime of deposit: 2:15 PM\nAmount: SGD 6.00\nReference: 0000000000000000')
 assert.equal(dep3.merchant, 'Deposit')
 console.log('deposit id test passed')
+
+// PayNow to a person: the merchant is just the name, not "... using his/her Mobile (+******0000)"
+const person = parseOcbcAlert('PayNow transfer made', [
+  'The following PayNow transfer has been made to SAMPLE PERSON using his/her Mobile (+******0000).', '',
+  '| Date | : 27 Nov 2025 |', '| Time | : 12:10 PM SGT |', '| Amount | : SGD 3.25 |',
+].join('\n'))
+assert.equal(person.merchant, 'SAMPLE PERSON')
+console.log('person paynow test passed')
