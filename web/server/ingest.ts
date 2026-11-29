@@ -87,7 +87,7 @@ async function askGroq(p: ParsedAlert, ctx: Ctx, related: HistoryItem[], lockedC
     earlierEntriesForThisMerchant: related.slice(0, 5).map((h) => ({ title: h.title, category: h.category, hourSGT: h.hour, amount: h.amount })),
     ...(lockedCategory ? { lockedCategory } : {}),
     // Only these four facts about the transaction are sent: merchant, amount, date and time (Singapore time).
-    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, dateTimeSGT: sgtStamp(p.time ?? Date.now()), method: p.kind === 'card' ? 'card' : p.kind === 'deposit' ? 'incoming deposit' : 'PayNow transfer' },
+    transaction: { merchant: p.merchant, amount: p.amount, currency: p.currency, dateTimeSGT: sgtStamp(p.time ?? Date.now()), method: p.kind === 'card' ? 'card' : p.kind === 'deposit' ? 'incoming deposit' : p.kind === 'nets' ? 'NETS QR payment' : 'PayNow transfer' },
   }
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 9000)
@@ -199,7 +199,7 @@ export default async function handler(req: Req, res: ServerResponse) {
     dateTime: eventTime,
     categoryId,
     title: chosenTitle || title(parsed.merchant),
-    description: `Auto · ${parsed.kind === 'card' ? 'Card' : parsed.kind === 'deposit' ? 'Deposit' : 'PayNow'} · ${parsed.merchant}`,
+    description: `Auto · ${parsed.kind === 'card' ? 'Card' : parsed.kind === 'deposit' ? 'Deposit' : parsed.kind === 'nets' ? 'NETS' : 'PayNow'} · ${parsed.merchant}`,
   })
   const categoryName = ctx.categories.find((c) => c.id === categoryId)?.name ?? null
   if (dryRun) {

@@ -84,3 +84,15 @@ const person = parseOcbcAlert('PayNow transfer made', [
 ].join('\n'))
 assert.equal(person.merchant, 'SAMPLE PERSON')
 console.log('person paynow test passed')
+
+// NETS QR payment (real email shape, both table styles)
+const nets = parseOcbcAlert('NETS QR payment made', [
+  'Dear Valued Customer', '', 'The following NETS QR payment has been made:', '',
+  'Date : 01 Dec 2025', 'Time : 06:37am SGT', 'Amount : SGD 2.50', 'From your account : OCBC FRANK Account (-0000)',
+  'To : SAMPLE MERCHANT          ', 'NETS merchant ID : 000000000000', 'NETS Stan ID : 000000', 'Reference number : 0000000000000000',
+].join('\n'))
+assert.equal(nets.kind, 'nets'); assert.equal(nets.amount, 2.5); assert.equal(nets.merchant, 'SAMPLE MERCHANT')
+assert.equal(new Date(nets.time).toISOString(), '2026-11-28T22:37:00.000Z')
+const nets2 = parseOcbcAlert('NETS QR payment made', 'The following NETS QR payment has been made:\n| Date | : 01 Dec 2025 |\n| Time | : 06:37am SGT |\n| Amount | : SGD 2.50 |\n| To | : SAMPLE MERCHANT |\n| NETS merchant ID | : 1 |')
+assert.equal(nets2.merchant, 'SAMPLE MERCHANT')
+console.log('nets test passed')

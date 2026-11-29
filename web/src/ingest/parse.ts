@@ -4,7 +4,7 @@
  */
 
 export interface ParsedAlert {
-  kind: 'paynow_out' | 'card' | 'deposit'
+  kind: 'paynow_out' | 'card' | 'deposit' | 'nets'
   type: 'EXPENSE' | 'INCOME'
   amount: number
   currency: string
@@ -77,6 +77,22 @@ export function parseOcbcAlert(subject: string, body: string): ParsedAlert | nul
     const [h, m] = clock(time[1], time[2], time[3])
     return {
       kind: 'paynow_out', type: 'EXPENSE', currency: amt[1].toUpperCase(), amount: money(amt[2]),
+      time: sgt(Number(date[3]), mo, Number(date[1]), h, m), merchant: clean(to[1]),
+    }
+  }
+
+  // "NETS QR payment made": table with Date / Time / Amount / To rows ("Time : 06:37am SGT").
+  if (/NETS QR payment/i.test(subject) || /NETS QR payment has been made/i.test(flat)) {
+    const to = flat.match(/\bTo\s*\|?\s*:\s*(.+?)\s*(?:\|\s*)?(?:NETS merchant ID|\||$)/i)
+    const date = flat.match(/Date\s*\|?\s*:\s*(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i)
+    const time = flat.match(/Time\s*\|?\s*:\s*(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
+    const amt = flat.match(/Amount\s*\|?\s*:\s*([A-Z]{3})\s*([\d,]+\.\d{2})/i)
+    if (!to || !date || !time || !amt || !clean(to[1])) return null
+    const mo = MONTHS[date[2].toLowerCase()]
+    if (mo === undefined) return null
+    const [h, m] = clock(time[1], time[2], time[3])
+    return {
+      kind: 'nets', type: 'EXPENSE', currency: amt[1].toUpperCase(), amount: money(amt[2]),
       time: sgt(Number(date[3]), mo, Number(date[1]), h, m), merchant: clean(to[1]),
     }
   }
