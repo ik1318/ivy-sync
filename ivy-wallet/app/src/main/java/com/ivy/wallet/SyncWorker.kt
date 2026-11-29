@@ -28,6 +28,8 @@ class SyncWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result =
         try {
+            // Every 15 minutes: bring the live service back if Android stopped it.
+            SyncService.start(applicationContext)
             engine.syncNow()
             Result.success()
         } catch (e: Exception) {

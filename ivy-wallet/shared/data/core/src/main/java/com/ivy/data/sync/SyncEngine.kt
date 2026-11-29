@@ -70,6 +70,8 @@ class SyncEngine @Inject constructor(
     @Volatile
     var onAutoEntries: ((List<AutoEntry>) -> Unit)? = null
 
+    @Volatile
+    private var lastMessageMs = 0L
     private var loop: Job? = null
     private var socket: WebSocket? = null
     private var observer: InvalidationTracker.Observer? = null
@@ -167,7 +169,7 @@ class SyncEngine @Inject constructor(
 
     private suspend fun runSafetyPoll() {
         while (scope.isActive) {
-            delay(5 * 60_000L)
+            delay(2 * 60_000L)
             requestSync()
         }
     }
@@ -175,13 +177,20 @@ class SyncEngine @Inject constructor(
     private suspend fun runRealtime() {
         var backoff = 2_000L
         while (scope.isActive) {
+            val closed = Channel<Unit>(Channel.CONFLATED)
+            lastMessageMs = System.currentTimeMillis()
             val heartbeat = scope.launch {
                 while (true) {
                     delay(25_000)
+                    // The server answers every heartbeat. Silence means the connection died quietly
+                    // (common on mobile networks): reconnect instead of waiting for a close that never comes.
+                    if (System.currentTimeMillis() - lastMessageMs > 70_000) {
+                        closed.trySend(Unit)
+                        break
+                    }
                     socket?.send(frame("phoenix", "heartbeat", buildJsonObject { }))
                 }
             }
-            val closed = Channel<Unit>(Channel.CONFLATED)
             try {
                 val request = Request.Builder().url(SyncConfig.REALTIME_URL).build()
                 socket = client.http.newWebSocket(request, object : WebSocketListener() {
@@ -202,6 +211,7 @@ class SyncEngine @Inject constructor(
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
+                        lastMessageMs = System.currentTimeMillis()
                         if (text.contains("\"phx_reply\"") && text.contains("\"ok\"")) {
                             _status.update { it.copy(connected = true) }
                             requestSync() // catch up on anything missed while offline

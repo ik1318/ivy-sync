@@ -31,8 +31,10 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
     private val getDataWriteDeleteEvent: (DeleteOperation<TID>) -> DataWriteEvent,
 ) {
 
-    private val _memo = java.util.concurrent.ConcurrentHashMap<TID, T>()
-    val items: Map<TID, T> = _memo
+    // Insertion-ordered, so rows that share the same orderNum keep the order the database gave them.
+    // (A hash map shuffled them, which made lists visibly re-order a moment after opening.)
+    private val _memo = LinkedHashMap<TID, T>()
+    val items: Map<TID, T> get() = synchronized(_memo) { LinkedHashMap(_memo) }
 
     @Volatile
     var findAllMemoized = false
@@ -41,7 +43,7 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
     init {
         // Sync writes straight to the database, so cached lists must be thrown away when it changes.
         dataObserver.registerInvalidator {
-            _memo.clear()
+            synchronized(_memo) { _memo.clear() }
             findAllMemoized = false
         }
     }
@@ -51,11 +53,14 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
         sortMemo: Collection<T>.() -> List<T>,
     ): List<T> {
         return if (findAllMemoized) {
-            sortMemo(_memo.values)
+            sortMemo(synchronized(_memo) { _memo.values.toList() })
         } else {
             withContext(dispatchers.io) {
                 findAllOperation().also {
-                    memoize(it)
+                    synchronized(_memo) {
+                        _memo.clear() // start from exactly what the database has, in its order
+                        it.forEach { item -> _memo[item.id] = item }
+                    }
                     findAllMemoized = true
                 }
             }
@@ -66,7 +71,7 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
         id: TID,
         findByIdOperation: suspend (TID) -> T?
     ): T? {
-        return items[id] ?: withContext(dispatchers.io) {
+        return synchronized(_memo) { _memo[id] } ?: withContext(dispatchers.io) {
             findByIdOperation(id)?.also(::memoize)
         }
     }
@@ -103,7 +108,7 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
         deleteByIdOperation: suspend (TID) -> Unit,
     ) {
         withContext(dispatchers.io) {
-            _memo.remove(id)
+            synchronized(_memo) { _memo.remove(id) }
             deleteByIdOperation(id)
             dataObserver.post(
                 getDataWriteDeleteEvent(DeleteOperation.Just(listOf(id)))
@@ -115,7 +120,7 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
         deleteAllOperation: suspend () -> Unit,
     ) {
         withContext(dispatchers.io) {
-            _memo.clear()
+            synchronized(_memo) { _memo.clear() }
             deleteAllOperation()
             dataObserver.post(getDataWriteDeleteEvent(DeleteOperation.All))
         }
@@ -126,6 +131,6 @@ class RepositoryMemo<T : Identifiable<TID>, TID : UniqueId> internal constructor
     }
 
     private fun memoize(item: T) {
-        _memo[item.id] = item
+        synchronized(_memo) { _memo[item.id] = item }
     }
 }
