@@ -24,7 +24,7 @@ function processOcbcAlerts() {
   try {
     const props = PropertiesService.getScriptProperties()
     const key = props.getProperty('IVY_INGEST_KEY')
-    if (!key) throw new Error('Set the IVY_INGEST_KEY script property first.')
+    if (!key) { console.warn('Set the IVY_INGEST_KEY script property first.'); return }
     const trash = (props.getProperty('TRASH_AFTER_LOGGING') || 'true') !== 'false'
     const done = JSON.parse(props.getProperty(DONE_KEY) || '[]')
     const seen = new Set(done)
@@ -34,13 +34,20 @@ function processOcbcAlerts() {
         const id = msg.getId()
         if (seen.has(id) || msg.isInTrash()) continue
 
-        const res = UrlFetchApp.fetch(IVY_URL, {
-          method: 'post',
-          contentType: 'application/json',
-          headers: { Authorization: 'Bearer ' + key },
-          payload: JSON.stringify({ messageId: id, subject: msg.getSubject(), body: msg.getPlainBody(), receivedAt: msg.getDate().getTime() }),
-          muteHttpExceptions: true,
-        })
+        let res
+        try {
+          res = UrlFetchApp.fetch(IVY_URL, {
+            method: 'post',
+            contentType: 'application/json',
+            headers: { Authorization: 'Bearer ' + key },
+            payload: JSON.stringify({ messageId: id, subject: msg.getSubject(), body: msg.getPlainBody(), receivedAt: msg.getDate().getTime() }),
+            muteHttpExceptions: true,
+          })
+        } catch (e) {
+          // Network hiccup: leave the email and try again next minute (no failure email from Google).
+          console.warn('Ivy ingest unreachable: ' + e)
+          continue
+        }
         const code = res.getResponseCode()
 
         if (code === 200) {
@@ -60,6 +67,9 @@ function processOcbcAlerts() {
       }
     }
     props.setProperty(DONE_KEY, JSON.stringify(done.slice(-400)))
+  } catch (e) {
+    // Never let a run "fail": Google emails a failure summary for those. Problems show in Executions instead.
+    console.warn('Ivy script problem: ' + e)
   } finally {
     lock.releaseLock()
   }
