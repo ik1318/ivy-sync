@@ -33,3 +33,4 @@ ivy-transactions.csv
 Thumbs.db
 
 cleanup-*
+supabase/.temp/
