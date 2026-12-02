@@ -97,7 +97,7 @@ export function parseOcbcAlert(subject: string, body: string): ParsedAlert | nul
     }
   }
 
-  // "Card Transaction Alert": "SGD14.36 was charged at 15:30 on 10-Feb-25 to your card (-0000) at SAMPLE STORE."
+  // Example card alert shape: amount, time, date, masked card suffix, and merchant.
   const card = flat.match(/([A-Z]{3})\s?([\d,]+\.\d{2}) was charged at (\d{1,2}):(\d{2})\s*(AM|PM)? on (\d{1,2})-([A-Za-z]{3})-(\d{2,4}) to your card\s*\(-?\d{3,4}\) at (.+?)\.\s*(?:Did not|If you|Please|$)/i)
   if (card) {
     const mo = MONTHS[card[7].toLowerCase()]

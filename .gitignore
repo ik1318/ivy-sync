@@ -10,10 +10,10 @@ build/
 .env.*
 !.env.example
 .mcp.json
+.codex/
 .claude/
 local.properties
 *.jks
-!ivy-wallet/debug.jks
 *.keystore
 *.pem
 *.p12

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -7,9 +9,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
     id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
     id("io.gitlab.arturbosch.detekt")
 }
+
+// Local-only signing lets existing installs keep receiving updates without
+// committing a private keystore or its password to this repository.
+val localSigning = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val localDebugKeystore = rootProject.file("debug.jks")
+val localDebugStorePassword = localSigning.getProperty("ivy.debug.storePassword")
+val localDebugKeyPassword = localSigning.getProperty("ivy.debug.keyPassword")
+val localDebugKeyAlias = localSigning.getProperty("ivy.debug.keyAlias")
 
 android {
     namespace = "com.ivy.wallet"
@@ -29,10 +40,14 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            storeFile = file("../debug.jks")
-            storePassword = "[REDACTED]"
-            keyAlias = "debug"
-            keyPassword = "[REDACTED]"
+            if (localDebugKeystore.exists() && !localDebugStorePassword.isNullOrBlank() &&
+                !localDebugKeyPassword.isNullOrBlank() && !localDebugKeyAlias.isNullOrBlank()
+            ) {
+                storeFile = localDebugKeystore
+                storePassword = localDebugStorePassword
+                keyAlias = localDebugKeyAlias
+                keyPassword = localDebugKeyPassword
+            }
         }
 
         create("release") {

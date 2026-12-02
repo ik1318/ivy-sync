@@ -1,0 +1,18 @@
+[extend]
+useDefault = true
+
+# Android Firebase client config is designed to ship in applications. This is
+# Ivy Wallet upstream's google-services.json, not a service-account credential.
+[[allowlists]]
+description = "Reviewed upstream Firebase Android client config"
+paths = ['''ivy-wallet/app/google-services\.json$''']
+rules = ["gcp-api-key"]
+
+# Supabase publishable keys are client identifiers; RLS and auth enforce access.
+[[allowlists]]
+description = "Supabase publishable keys used by the Android and web clients"
+paths = [
+  '''ivy-wallet/shared/data/core/src/main/java/com/ivy/data/sync/SyncClient\.kt$''',
+  '''web/src/supabase\.ts$'''
+]
+regexes = ['''sb_publishable_[A-Za-z0-9_-]+''']
